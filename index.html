@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PII Redactor</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#6b7280; --border:#d9dde3; --accent:#2f6feb; --hl:#ffe8a3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --fg:#e6e8eb; --muted:#9aa3ae; --border:#2f3540; --accent:#5b8ef5; --hl:#5a4a12; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+  label.h { display:block; font-weight:600; margin-bottom:6px; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--border); margin:-4px 0 12px; }
+  .tab { border:0; background:transparent; color:var(--muted); font:inherit; font-weight:600; padding:8px 14px; cursor:pointer; border-bottom:2px solid transparent; margin-bottom:-1px; }
+  .tab[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); }
+  .drop { border:2px dashed var(--border); border-radius:10px; padding:28px 16px; text-align:center; cursor:pointer; }
+  .drop:hover, .drop:focus, .drop.drag { border-color:var(--accent); background:color-mix(in srgb, var(--accent) 6%, transparent); outline:0; }
+  .preview { max-height:260px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:10px; font-size:13px; }
+  textarea { width:100%; min-height:140px; padding:10px; border:1px solid var(--border); border-radius:8px; background:transparent; color:inherit; font:inherit; resize:vertical; }
+  textarea.drag { outline:2px dashed var(--accent); }
+  .filecard { display:flex; align-items:center; gap:12px; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }
+  .fileicon { font-size:26px; line-height:1; }
+  .fname { display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+  .progress { height:8px; border-radius:4px; background:var(--border); overflow:hidden; }
+  .progress div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .flist { display:flex; justify-content:space-between; gap:8px; font-size:13px; padding:2px 0; }
+  .flist button { border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:15px; line-height:1; }
+  .st-ok { color:#2a8a3e; } .st-error { color:#d33; } .st-skipped { color:var(--muted); } .st-warning { color:#b7791f; }
+  textarea:disabled { opacity:.6; }
+  .ok { color:#2a8a3e; }
+  .tags { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px; border:1px solid var(--border); border-radius:8px; min-height:42px; }
+  .tag { display:inline-flex; align-items:center; gap:4px; background:var(--accent); color:#fff; border-radius:999px; padding:2px 6px 2px 10px; font-size:13px; }
+  .tag button { border:0; background:transparent; color:#fff; cursor:pointer; font-size:15px; line-height:1; padding:0 4px; }
+  .tags input { flex:1; min-width:140px; border:0; outline:0; background:transparent; color:inherit; font:inherit; padding:4px; }
+  .row { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .hint { color:var(--muted); font-size:13px; }
+  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button.go:disabled { opacity:.6; cursor:wait; }
+  pre { white-space:pre-wrap; word-break:break-word; margin:0; font:inherit; }
+  mark { background:var(--hl); color:inherit; border-radius:3px; padding:0 2px; }
+  mark small { color:var(--muted); font-size:11px; margin-left:3px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; }
+  .err { color:#d33; }
+  details.picker { margin-top:10px; }
+  details.picker summary { cursor:pointer; color:var(--muted); font-size:13px; user-select:none; }
+  .grp { margin-top:10px; }
+  .grp-h { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:600; margin-bottom:4px; }
+  .grp-h a { font-weight:400; color:var(--accent); cursor:pointer; font-size:12px; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; }
+  .chip { border:1px solid var(--border); background:transparent; color:inherit; border-radius:999px; padding:2px 10px; font:inherit; font-size:13px; cursor:pointer; }
+  .chip:hover { border-color:var(--accent); }
+  .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .picker-actions { margin-left:auto; font-size:12px; }
+  .picker-actions a { color:var(--accent); cursor:pointer; margin-left:8px; }
+  tr.sub td { background:color-mix(in srgb, var(--accent) 10%, transparent); font-weight:600; }
+  tr.total td { font-weight:700; border-top:2px solid var(--border); }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; }
+  code { font-family:ui-monospace, monospace; font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PII Redactor <span id="device" class="hint" style="font-size:12px;font-weight:normal"></span></h1>
+
+  <div class="card">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="text">Text</button>
+      <button class="tab" role="tab" data-tab="files">Files</button>
+      <button class="tab" role="tab" data-tab="bulk">Bulk</button>
+      <button class="tab" role="tab" data-tab="unredact">Unredact</button>
+    </div>
+
+    <div class="panel" data-panel="text">
+      <textarea id="text" aria-label="Text">Please contact Maria Jensen at maria.jensen@example.dk or +45 20 12 34 56.</textarea>
+    </div>
+
+    <div class="panel" data-panel="files" hidden>
+      <div class="drop" id="drop" tabindex="0">
+        <strong>Drop a file here</strong><br>
+        <span class="hint">.docx, .pdf, .xlsx or any text file (.txt, .csv, .json, .md, …) · or click to choose</span>
+      </div>
+      <input type="file" id="fileInput" hidden>
+      <div id="fileBox" hidden>
+        <div class="filecard">
+          <span id="fileIcon" class="fileicon"></span>
+          <span style="flex:1; min-width:0">
+            <strong id="fileName" class="fname"></strong><br>
+            <span id="fileMeta" class="hint"></span>
+          </span>
+          <span class="picker-actions"><a id="fileReplace">choose another</a><a id="fileClear">remove</a></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" data-panel="bulk" hidden>
+      <div class="drop" id="bDrop" tabindex="0">
+        <strong>Drop files or .zip archives here</strong><br>
+        <span class="hint">.docx, .pdf, .xlsx and any text file (.txt, .csv, .json, .md, .xml, .log, …), or zips containing them (folders are kept) · click to choose</span>
+      </div>
+      <input type="file" id="bInput" multiple hidden>
+      <div id="bListBox" hidden style="margin-top:10px">
+        <div class="grp-h"><span id="bSummary"></span><span class="picker-actions"><a id="bAdd">add more</a><a id="bClear">clear all</a></span></div>
+        <div id="bList" class="preview" style="max-height:180px"></div>
+      </div>
+      <div id="bJob" hidden style="margin-top:12px">
+        <div class="progress"><div id="bBar"></div></div>
+        <div id="bProgress" class="hint" style="margin-top:4px"></div>
+        <details id="bDetails" style="margin-top:8px">
+          <summary class="hint" style="cursor:pointer">Per-file results</summary>
+          <table><thead><tr><th>File</th><th>Status</th><th>Redactions</th><th>Note</th></tr></thead><tbody id="bResults"></tbody></table>
+        </details>
+      </div>
+      <p class="hint" style="margin:10px 0 0">One shared mapping covers the whole batch: the same value gets the same placeholder in every file. The download contains <code>redacted/</code>, <code>mapping.json</code>, <code>mapping.csv</code> and <code>report.csv</code>.</p>
+    </div>
+
+    <div class="panel" data-panel="unredact" hidden>
+      <div class="grp-h">
+        <label class="h" style="margin:0">1. Redacted text or file</label>
+        <span class="picker-actions"><span id="uFileName" class="hint"></span><a id="uFileClear" hidden>remove file</a><a id="uFilePick">choose file</a></span>
+        <input type="file" id="uFileInput" hidden>
+      </div>
+      <textarea id="uText" class="droppable" placeholder="Paste redacted text, or drop a redacted file here (.docx, .pdf, .xlsx, .csv, .json, …)"></textarea>
+
+      <div class="grp-h" style="margin-top:12px">
+        <label class="h" style="margin:0">2. Mapping (lookup table)</label>
+        <span class="picker-actions"><span id="uMapName" class="hint"></span><a id="uMapCurrent">use mapping from this page</a><a id="uMapPick">choose .json / .csv</a></span>
+        <input type="file" id="uMapInput" accept=".json,.csv,.tsv,.txt" hidden>
+      </div>
+      <textarea id="uMap" class="droppable" style="min-height:90px" placeholder="Drop the _mapping.json / mapping.csv here, or paste it (JSON, CSV or the copied table)"></textarea>
+
+      <div class="row">
+        <button class="go" id="uGo">Restore</button>
+        <span id="uStatus" class="hint"></span>
+      </div>
+      <div id="uResult" hidden style="margin-top:12px">
+        <div class="grp-h"><label class="h" style="margin:0">Restored text</label><span class="picker-actions"><a id="uCopy">copy</a></span></div>
+        <pre id="uOut" class="preview"></pre>
+      </div>
+    </div>
+
+    <div id="redactControls">
+    <label class="h" style="margin-top:12px">Tags</label>
+    <div class="tags" id="tags">
+      <input id="tagInput" placeholder="Type a tag and press Enter or comma">
+    </div>
+
+    <details class="picker" open>
+      <summary>Tag picker</summary>
+      <div id="picker"></div>
+    </details>
+
+    <label class="h" for="always" style="margin-top:12px">Always redact</label>
+    <textarea id="always" style="min-height:70px" placeholder="One word or phrase per line, e.g.&#10;Defenced&#10;Project Falcon = project"></textarea>
+    <div class="hint">Exact matches (whole words, case-insensitive) are always redacted, even if the model misses them. Add <code>= tag</code> to choose the tag; otherwise it's <code>always_redact</code>.</div>
+    <div id="lockNote" class="hint" hidden style="margin-top:4px"></div>
+
+    <div class="row">
+      <label>Threshold <input id="threshold" type="range" min="0" max="1" step="0.05" value="0.5"> <span id="thVal">0.50</span></label>
+      <button class="go" id="go">Redact</button>
+      <button class="go" id="dlFile" hidden>Download redacted file</button>
+      <button class="go" id="bGo" hidden>Redact all files</button>
+      <button class="go" id="bDownload" hidden>Download redacted .zip</button>
+      <span class="hint">Ctrl+Enter to run</span>
+    </div>
+    </div>
+  </div>
+
+  <div class="card" id="results" hidden>
+    <label class="h">Redacted</label>
+    <pre id="redacted"></pre>
+    <label class="h" style="margin-top:16px">Highlighted</label>
+    <pre id="highlighted"></pre>
+    <div class="grp-h" style="margin-top:16px">
+      <label class="h" style="margin:0">Mapping</label>
+      <span class="picker-actions"><a id="dlCsv">download CSV</a><a id="dlJson">download JSON</a><a id="copyMap">copy</a></span>
+    </div>
+    <table><thead><tr><th>Tag</th><th>Placeholder</th><th>Original value</th><th>Count</th><th>Score</th></tr></thead><tbody id="mapping"></tbody></table>
+    <details style="margin-top:16px">
+      <summary class="hint" style="cursor:pointer">All occurrences</summary>
+      <table><thead><tr><th>Tag</th><th>Text</th><th>Placeholder</th><th>Score</th><th>Span</th></tr></thead><tbody id="ents"></tbody></table>
+    </details>
+  </div>
+</main>
+
+<script>
+const tagsEl = document.getElementById('tags');
+const tagInput = document.getElementById('tagInput');
+let tags = [];
+try { tags = JSON.parse(localStorage.getItem('tags')) || null; } catch {}
+if (!Array.isArray(tags)) tags = ['person', 'email', 'phone_number'];
+
+const GROUPS = {
+  'Person / names': ['person', 'full_name', 'first_name', 'middle_name', 'last_name', 'date_of_birth'],
+  'Organizations': ['company', 'organization'],
+  'Contact / address': ['email', 'phone_number', 'address', 'street_address', 'city', 'state_or_region', 'postal_code', 'country'],
+  'Government / tax IDs': ['government_id', 'national_id_number', 'passport_number', 'drivers_license_number', 'license_number', 'tax_id', 'tax_number'],
+  'Banking / payment': ['bank_account', 'account_number', 'routing_number', 'iban', 'payment_card', 'card_number', 'card_expiry', 'card_cvv'],
+  'Digital identity': ['username', 'ip_address', 'account_id', 'sensitive_account_id'],
+  'Secrets / credentials': ['password', 'secret', 'api_key', 'access_token', 'recovery_code'],
+  'Sensitive dates': ['sensitive_date', 'document_date', 'expiration_date', 'transaction_date'],
+};
+const pickerEl = document.getElementById('picker');
+
+function link(text, fn) {
+  const a = document.createElement('a'); a.textContent = text; a.onclick = fn; return a;
+}
+function buildPicker() {
+  const top = document.createElement('div');
+  top.className = 'grp-h';
+  const acts = document.createElement('span'); acts.className = 'picker-actions';
+  acts.append(link('select all', () => { Object.values(GROUPS).flat().forEach(l => { if (!tags.includes(l)) tags.push(l); }); renderTags(); }),
+              link('clear all', () => { tags = []; renderTags(); }));
+  top.append(acts);
+  pickerEl.append(top);
+  for (const [name, labels] of Object.entries(GROUPS)) {
+    const g = document.createElement('div'); g.className = 'grp';
+    const h = document.createElement('div'); h.className = 'grp-h';
+    h.append(name,
+      link('all', () => { labels.forEach(l => { if (!tags.includes(l)) tags.push(l); }); renderTags(); }),
+      link('none', () => { tags = tags.filter(t => !labels.includes(t)); renderTags(); }));
+    const chips = document.createElement('div'); chips.className = 'chips';
+    labels.forEach(l => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.textContent = l; b.dataset.label = l;
+      b.onclick = () => { tags = tags.includes(l) ? tags.filter(t => t !== l) : [...tags, l]; renderTags(); };
+      chips.append(b);
+    });
+    g.append(h, chips);
+    pickerEl.append(g);
+  }
+}
+buildPicker();
+
+function renderTags() {
+  pickerEl.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', tags.includes(c.dataset.label)));
+  tagsEl.querySelectorAll('.tag').forEach(e => e.remove());
+  tags.forEach((t, i) => {
+    const el = document.createElement('span');
+    el.className = 'tag';
+    el.textContent = t;
+    const x = document.createElement('button');
+    x.textContent = '×'; x.title = 'Remove';
+    x.onclick = () => { tags.splice(i, 1); renderTags(); };
+    el.appendChild(x);
+    tagsEl.insertBefore(el, tagInput);
+  });
+  try { localStorage.setItem('tags', JSON.stringify(tags)); } catch {}
+}
+function addTags(raw) {
+  raw.split(',').map(s => s.trim()).filter(Boolean).forEach(t => { if (!tags.includes(t)) tags.push(t); });
+  renderTags();
+}
+tagInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addTags(tagInput.value); tagInput.value = ''; }
+  else if (e.key === 'Backspace' && !tagInput.value && tags.length) { tags.pop(); renderTags(); }
+});
+tagInput.addEventListener('blur', () => { if (tagInput.value) { addTags(tagInput.value); tagInput.value = ''; } });
+tagsEl.addEventListener('click', e => { if (e.target === tagsEl) tagInput.focus(); });
+renderTags();
+
+const alwaysEl = document.getElementById('always');
+try { alwaysEl.value = localStorage.getItem('always') || ''; } catch {}
+alwaysEl.addEventListener('input', () => { try { localStorage.setItem('always', alwaysEl.value); } catch {} });
+const alwaysList = () => alwaysEl.value.split('\n').map(s => s.trim()).filter(Boolean);
+
+const th = document.getElementById('threshold');
+th.oninput = () => document.getElementById('thVal').textContent = (+th.value).toFixed(2);
+
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function run() {
+  if (tagInput.value) { addTags(tagInput.value); tagInput.value = ''; }
+  if (activeTab === 'files' && !current) { alert('Drop a file first.'); return; }
+  const text = activeTab === 'files' ? current.text : document.getElementById('text').value;
+  const btn = document.getElementById('go');
+  btn.disabled = true; btn.textContent = 'Running…';
+  const out = document.getElementById('results');
+  try {
+    const res = await fetch('/api/redact', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text, labels: tags, threshold: +th.value, always: alwaysList() }),
+    });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    const data = await res.json();
+    document.getElementById('redacted').textContent = data.redacted;
+
+    let html = '', pos = 0;
+    for (const e of data.entities) {
+      html += esc(text.slice(pos, e.start)) + `<mark>${esc(text.slice(e.start, e.end))}<small>${esc(e.label)}</small></mark>`;
+      pos = e.end;
+    }
+    document.getElementById('highlighted').innerHTML = html + esc(text.slice(pos));
+
+    const fmt = e => e.source === 'blocklist' ? '🔒 locked' : e.score == null ? 'always' : e.score.toFixed(3);
+    document.getElementById('ents').innerHTML = data.entities.length
+      ? data.entities.map(e => `<tr><td>${esc(e.label)}</td><td>${esc(e.text)}</td><td><code>${esc(e.placeholder)}</code></td><td>${fmt(e)}</td><td>${e.start}–${e.end}</td></tr>`).join('')
+      : '<tr><td colspan="5" class="hint">No entities found</td></tr>';
+
+    lastMapping = data.mapping;
+    renderMapping(data.mapping);
+  } catch (err) {
+    document.getElementById('redacted').innerHTML = `<span class="err">${esc(String(err))}</span>`;
+    document.getElementById('highlighted').textContent = '';
+    document.getElementById('ents').innerHTML = '';
+    document.getElementById('mapping').innerHTML = '';
+    lastMapping = [];
+  } finally {
+    out.hidden = false; btn.disabled = false; btn.textContent = 'Redact';
+  }
+}
+let lastMapping = [];
+
+function renderMapping(rows) {
+  const body = document.getElementById('mapping');
+  if (!rows.length) { body.innerHTML = '<tr><td colspan="5" class="hint">No entities found</td></tr>'; return; }
+  const byLabel = new Map();
+  rows.forEach(r => { if (!byLabel.has(r.label)) byLabel.set(r.label, []); byLabel.get(r.label).push(r); });
+  const score = r => r.min_score == null ? 'always'
+    : r.min_score === r.max_score ? r.min_score.toFixed(3) : `${r.min_score.toFixed(3)}–${r.max_score.toFixed(3)}`;
+  let html = '', total = 0;
+  for (const [label, rs] of byLabel) {
+    const n = rs.reduce((a, r) => a + r.count, 0); total += n;
+    html += `<tr class="sub"><td>${esc(label)}</td><td colspan="2">${rs.length} unique</td><td class="n">${n}</td><td></td></tr>`;
+    html += rs.map(r => `<tr><td></td><td><code>${esc(r.placeholder)}</code></td><td>${esc(r.variants.join(' / '))}</td><td class="n">${r.count}</td><td>${score(r)}</td></tr>`).join('');
+  }
+  html += `<tr class="total"><td>Total</td><td colspan="2">${rows.length} unique</td><td class="n">${total}</td><td></td></tr>`;
+  body.innerHTML = html;
+}
+
+function download(name, content, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], { type }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+const toCsv = rows => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  return ['tag,placeholder,value,variants,count,min_score,max_score',
+    ...rows.map(r => [r.label, r.placeholder, r.value, r.variants.join(' / '), r.count, r.min_score, r.max_score].map(q).join(','))].join('\n');
+};
+document.getElementById('dlCsv').onclick = () => download('mapping.csv', toCsv(lastMapping), 'text/csv');
+document.getElementById('dlJson').onclick = () => download('mapping.json', JSON.stringify(lastMapping, null, 2), 'application/json');
+document.getElementById('copyMap').onclick = async e => {
+  const tsv = ['tag\tplaceholder\tvalue\tcount', ...lastMapping.map(r => [r.label, r.placeholder, r.value, r.count].join('\t'))].join('\n');
+  try { await navigator.clipboard.writeText(tsv); e.target.textContent = 'copied!'; } catch { e.target.textContent = 'copy failed'; }
+  setTimeout(() => e.target.textContent = 'copy', 1500);
+};
+
+// ---- file name helpers ----
+function extOf(name) { const m = name.match(/\.([^./\\]+)$/); return m ? m[1].toLowerCase() : ''; }
+function stemOf(name) { return name.replace(/\.[^./\\]+$/, ''); }
+function withSuffix(name, suffix) { const ext = extOf(name); return `${stemOf(name)}_${suffix}${ext ? '.' + ext : ''}`; }
+function isMappingName(name) { return /mapping/i.test(name) && /\.(json|csv|tsv|txt)$/i.test(name); }
+function fileIcon(name) {
+  const ext = extOf(name);
+  return ext === 'zip' ? '🗜' : ext === 'pdf' ? '📕' : ext === 'docx' ? '📄' : ['xlsx', 'xlsm'].includes(ext) ? '📗' : ['csv', 'tsv'].includes(ext) ? '📊' : ext === 'json' ? '🧾' : '📝';
+}
+
+// ---- tabs ----
+let activeTab = 'text';
+function showTab(name) {
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', t.dataset.tab === name));
+  document.querySelectorAll('.panel').forEach(p => p.hidden = p.dataset.panel !== name);
+  dlFileBtn.hidden = !(name === 'files' && current);
+  document.getElementById('redactControls').hidden = name === 'unredact';
+  document.getElementById('go').hidden = name === 'bulk';
+  document.getElementById('bGo').hidden = name !== 'bulk';
+  document.getElementById('bDownload').hidden = !(name === 'bulk' && bJobDone);
+  if (name === 'bulk') document.getElementById('results').hidden = true;
+  if (name === 'unredact') document.getElementById('results').hidden = true;
+  try { localStorage.setItem('tab', name); } catch {}
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.tab));
+
+// ---- files (.docx / .pdf) ----
+const fileInput = document.getElementById('fileInput');
+const dropEl = document.getElementById('drop');
+const dlFileBtn = document.getElementById('dlFile');
+let current = null; // { file, text, ext }
+
+function setFile(f) {
+  current = f;
+  document.getElementById('fileBox').hidden = !f;
+  dropEl.hidden = !!f;
+  if (f) {
+    document.getElementById('fileIcon').textContent = fileIcon(f.file.name);
+    document.getElementById('fileName').textContent = f.file.name;
+    const words = (f.text.match(/\S+/g) || []).length;
+    document.getElementById('fileMeta').textContent =
+      `${(f.ext || 'text').toUpperCase()} · ${fmtSize(f.file.size)} · ${words.toLocaleString()} words found · ready to redact`;
+    dlFileBtn.textContent = f.ext ? `Download redacted .${f.ext}` : 'Download redacted file';
+  }
+  dlFileBtn.hidden = !(activeTab === 'files' && f);
+}
+async function loadFile(file) {
+  if (!file) return;
+  const ext = extOf(file.name);
+  const fd = new FormData(); fd.append('file', file);
+  dropEl.querySelector('strong').textContent = 'Reading…';
+  try {
+    const res = await fetch('/api/file/extract', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    const { text } = await res.json();
+    setFile({ file, text, ext });
+    document.getElementById('results').hidden = true;
+  } catch (err) {
+    alert(`Could not read file: ${err.message}`);
+  } finally {
+    dropEl.querySelector('strong').textContent = 'Drop a file here';
+  }
+}
+dropEl.onclick = () => fileInput.click();
+dropEl.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } };
+document.getElementById('fileReplace').onclick = () => fileInput.click();
+document.getElementById('fileClear').onclick = () => { setFile(null); document.getElementById('results').hidden = true; };
+fileInput.onchange = () => { loadFile(fileInput.files[0]); fileInput.value = ''; };
+dropEl.addEventListener('dragover', e => { e.preventDefault(); dropEl.classList.add('drag'); });
+dropEl.addEventListener('dragleave', () => dropEl.classList.remove('drag'));
+dropEl.addEventListener('drop', e => { e.preventDefault(); dropEl.classList.remove('drag'); loadFile(e.dataTransfer.files[0]); });
+// dropping a file anywhere on the page jumps to the Files tab
+document.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+document.addEventListener('drop', e => {
+  if (e.defaultPrevented || !e.dataTransfer.files.length) return;
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (activeTab === 'unredact' || isMappingName(f.name)) { showTab('unredact'); uDropped(f); return; }
+  // several files, a zip, or already on the Bulk tab -> bulk
+  if (activeTab === 'bulk' || e.dataTransfer.files.length > 1 || /\.zip$/i.test(f.name)) { showTab('bulk'); bAddFiles(e.dataTransfer.files); return; }
+  showTab('files'); loadFile(f);
+});
+
+dlFileBtn.onclick = async () => {
+  if (!current) return;
+  if (tagInput.value) { addTags(tagInput.value); tagInput.value = ''; }
+  const fd = new FormData();
+  fd.append('file', current.file);
+  fd.append('labels', JSON.stringify(tags));
+  fd.append('threshold', th.value);
+  fd.append('always', JSON.stringify(alwaysList()));
+  const label = dlFileBtn.textContent;
+  dlFileBtn.disabled = true; dlFileBtn.textContent = 'Redacting…';
+  try {
+    const res = await fetch('/api/file/redact', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    const stem = stemOf(current.file.name);
+    download(withSuffix(current.file.name, 'redacted'), await res.blob(), res.headers.get('Content-Type'));
+    const warn = decodeURIComponent(res.headers.get('X-Warning') || '');
+    if (warn) setTimeout(() => alert(warn), 500);
+    // the lookup table for this exact file, needed to unredact it later
+    const b64 = res.headers.get('X-Mapping');
+    if (b64) {
+      const json = new TextDecoder().decode(Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+      lastMapping = JSON.parse(json);
+      setTimeout(() => download(`${stem}_mapping.json`, JSON.stringify(lastMapping, null, 2), 'application/json'), 300);
+    }
+  } catch (err) {
+    alert(`Redaction failed: ${err.message}`);
+  } finally {
+    dlFileBtn.disabled = false; dlFileBtn.textContent = label;
+  }
+};
+
+// ---- unredact ----
+const uText = document.getElementById('uText');
+const uMap = document.getElementById('uMap');
+const uFileInput = document.getElementById('uFileInput');
+const uMapInput = document.getElementById('uMapInput');
+let uFile = null;
+
+function setUFile(f) {
+  uFile = f;
+  uText.disabled = !!f;
+  if (f) uText.value = '';
+  uText.placeholder = f ? `Using file: ${f.name}` : 'Paste redacted text, or drop a redacted file here (.docx, .pdf, .xlsx, .csv, .json, …)';
+  document.getElementById('uFileName').textContent = f ? `${fileIcon(f.name)} ${f.name}` : '';
+  document.getElementById('uFileClear').hidden = !f;
+  document.getElementById('uResult').hidden = true;
+}
+async function setUMapFile(f) {
+  uMap.value = await f.text();
+  document.getElementById('uMapName').textContent = `🗂 ${f.name}`;
+}
+// dropped outside the two boxes: a file named like a mapping is the mapping, anything else is the redacted file
+function uDropped(f, target) {
+  if (target === 'map' || (!target && isMappingName(f.name))) setUMapFile(f);
+  else setUFile(f);
+}
+document.getElementById('uFilePick').onclick = () => uFileInput.click();
+document.getElementById('uMapPick').onclick = () => uMapInput.click();
+document.getElementById('uFileClear').onclick = () => setUFile(null);
+uFileInput.onchange = () => { if (uFileInput.files[0]) setUFile(uFileInput.files[0]); uFileInput.value = ''; };
+uMapInput.onchange = () => { if (uMapInput.files[0]) setUMapFile(uMapInput.files[0]); uMapInput.value = ''; };
+document.getElementById('uMapCurrent').onclick = () => {
+  if (!lastMapping.length) { alert('No mapping on this page yet. Redact something first, or load a mapping file.'); return; }
+  uMap.value = JSON.stringify(lastMapping, null, 2);
+  document.getElementById('uMapName').textContent = 'from this page';
+};
+uMap.addEventListener('input', () => document.getElementById('uMapName').textContent = '');
+for (const [el, target] of [[uText, 'file'], [uMap, 'map']]) {
+  el.addEventListener('dragover', e => { e.preventDefault(); el.classList.add('drag'); });
+  el.addEventListener('dragleave', () => el.classList.remove('drag'));
+  el.addEventListener('drop', e => {
+    el.classList.remove('drag');
+    if (e.dataTransfer.files.length) { e.preventDefault(); uDropped(e.dataTransfer.files[0], target); }
+  });
+}
+
+async function restore() {
+  const status = document.getElementById('uStatus');
+  if (!uMap.value.trim()) { alert('Add the mapping (lookup table) first.'); return; }
+  if (!uFile && !uText.value.trim()) { alert('Paste redacted text or choose a redacted file first.'); return; }
+  const fd = new FormData();
+  fd.append('mapping', uMap.value);
+  if (uFile) fd.append('file', uFile); else fd.append('text', uText.value);
+  const btn = document.getElementById('uGo');
+  btn.disabled = true; btn.textContent = 'Restoring…'; status.textContent = '';
+  try {
+    const res = await fetch('/api/unredact', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    let restored, unknown;
+    if (uFile) {
+      restored = +res.headers.get('X-Restored-Count');
+      unknown = JSON.parse(res.headers.get('X-Unknown') || '[]');
+      download(withSuffix(uFile.name.replace(/_redacted(?=\.[^.]+$|$)/, ''), 'restored'), await res.blob(), res.headers.get('Content-Type'));
+    } else {
+      const data = await res.json();
+      ({ restored, unknown } = data);
+      document.getElementById('uOut').textContent = data.text;
+      document.getElementById('uResult').hidden = false;
+    }
+    status.className = unknown.length ? 'hint err' : 'hint ok';
+    status.textContent = `Restored ${restored} placeholder${restored === 1 ? '' : 's'}.` +
+      (unknown.length ? ` Not in mapping: ${unknown.join(', ')}` : '') +
+      (restored === 0 && !unknown.length ? ' No placeholders found in the input.' : '');
+  } catch (err) {
+    status.className = 'hint err'; status.textContent = `Failed: ${err.message}`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Restore';
+  }
+}
+document.getElementById('uGo').onclick = restore;
+document.getElementById('uCopy').onclick = async e => {
+  try { await navigator.clipboard.writeText(document.getElementById('uOut').textContent); e.target.textContent = 'copied!'; }
+  catch { e.target.textContent = 'copy failed'; }
+  setTimeout(() => e.target.textContent = 'copy', 1500);
+};
+
+// ---- bulk ----
+const bInput = document.getElementById('bInput');
+const bDrop = document.getElementById('bDrop');
+let bFiles = [];
+let bJobDone = null; // job id once finished
+let bPolling = null;
+const fmtSize = n => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+
+function bRender() {
+  document.getElementById('bListBox').hidden = !bFiles.length;
+  const total = bFiles.reduce((a, f) => a + f.size, 0);
+  const zips = bFiles.filter(f => /\.zip$/i.test(f.name)).length;
+  document.getElementById('bSummary').textContent =
+    `${bFiles.length} file${bFiles.length === 1 ? '' : 's'}${zips ? ` (${zips} zip)` : ''} · ${fmtSize(total)}`;
+  const list = document.getElementById('bList');
+  list.innerHTML = '';
+  bFiles.forEach((f, i) => {
+    const row = document.createElement('div'); row.className = 'flist';
+    const name = document.createElement('span');
+    name.textContent = `${fileIcon(f.name)} ${f.name}`;
+    const right = document.createElement('span');
+    right.className = 'hint'; right.textContent = fmtSize(f.size);
+    const x = document.createElement('button'); x.textContent = '×'; x.title = 'Remove';
+    x.onclick = () => { bFiles.splice(i, 1); bRender(); };
+    right.append(' ', x);
+    row.append(name, right);
+    list.append(row);
+  });
+}
+function bAddFiles(list) {
+  // every file is accepted here; the server skips binaries it can't read as text (listed in the report)
+  for (const f of list) {
+    if (!bFiles.some(g => g.name === f.name && g.size === f.size)) bFiles.push(f);
+  }
+  bRender();
+}
+bDrop.onclick = () => bInput.click();
+bDrop.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); bInput.click(); } };
+document.getElementById('bAdd').onclick = () => bInput.click();
+document.getElementById('bClear').onclick = () => { bFiles = []; bRender(); };
+bInput.onchange = () => { bAddFiles(bInput.files); bInput.value = ''; };
+bDrop.addEventListener('dragover', e => { e.preventDefault(); bDrop.classList.add('drag'); });
+bDrop.addEventListener('dragleave', () => bDrop.classList.remove('drag'));
+bDrop.addEventListener('drop', e => { e.preventDefault(); bDrop.classList.remove('drag'); bAddFiles(e.dataTransfer.files); });
+
+function bShow(st) {
+  const pct = st.total ? Math.round(100 * st.done / st.total) : 0;
+  document.getElementById('bBar').style.width = `${pct}%`;
+  const counts = { ok: 0, warning: 0, error: 0, skipped: 0 };
+  st.results.forEach(r => counts[r.status]++);
+  const redactions = st.results.reduce((a, r) => a + r.redactions, 0);
+  let msg = st.status === 'done' ? `Done: ${counts.ok} redacted` : st.status === 'error' ? `Failed: ${st.error}`
+    : `${st.done} / ${st.total}${st.current ? ` · ${st.current}` : ''}`;
+  if (st.status === 'done') msg = `Done: ${counts.ok + counts.warning} redacted${counts.warning ? ` (${counts.warning} with warnings)` : ''}` +
+    `${counts.error ? `, ${counts.error} failed` : ''}${counts.skipped ? `, ${counts.skipped} skipped` : ''} · ${redactions} redactions · ${st.unique} unique values`;
+  const p = document.getElementById('bProgress');
+  p.textContent = msg;
+  p.className = st.status === 'error' || counts.error ? 'hint err' : st.status === 'done' ? 'hint ok' : 'hint';
+  document.getElementById('bResults').innerHTML = st.results.map(r =>
+    `<tr><td>${esc(r.file)}</td><td class="st-${r.status}">${r.status}</td><td class="n">${r.redactions}</td><td class="hint">${esc(r.message)}</td></tr>`).join('');
+  if ((counts.error || counts.warning) && st.status === 'done') document.getElementById('bDetails').open = true;
+}
+
+async function bStart() {
+  if (!bFiles.length) { alert('Add some files or a zip first.'); return; }
+  if (tagInput.value) { addTags(tagInput.value); tagInput.value = ''; }
+  if (!tags.length && !alwaysList().length && !lockedTerms) { alert('Pick at least one tag or add an always-redact term.'); return; }
+  const fd = new FormData();
+  bFiles.forEach(f => fd.append('files', f));
+  fd.append('labels', JSON.stringify(tags));
+  fd.append('threshold', th.value);
+  fd.append('always', JSON.stringify(alwaysList()));
+  const btn = document.getElementById('bGo');
+  btn.disabled = true; btn.textContent = 'Uploading…';
+  bJobDone = null; document.getElementById('bDownload').hidden = true;
+  document.getElementById('bJob').hidden = false;
+  document.getElementById('bDetails').open = false;
+  bShow({ status: 'queued', total: 0, done: 0, results: [], unique: 0 });
+  try {
+    const res = await fetch('/api/bulk', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    const { job } = await res.json();
+    btn.textContent = 'Redacting…';
+    await new Promise((resolve, reject) => {
+      bPolling = setInterval(async () => {
+        try {
+          const r = await fetch(`/api/bulk/${job}`);
+          if (!r.ok) throw new Error((await r.json()).detail || r.status);
+          const st = await r.json();
+          bShow(st);
+          if (st.status === 'done' || st.status === 'error') {
+            clearInterval(bPolling);
+            if (st.status === 'done') { bJobDone = job; document.getElementById('bDownload').hidden = activeTab !== 'bulk'; }
+            resolve();
+          }
+        } catch (err) { clearInterval(bPolling); reject(err); }
+      }, 1000);
+    });
+  } catch (err) {
+    const p = document.getElementById('bProgress');
+    p.className = 'hint err'; p.textContent = `Failed: ${err.message}`;
+  } finally {
+    btn.disabled = false; btn.textContent = 'Redact all files';
+  }
+}
+document.getElementById('bGo').onclick = bStart;
+document.getElementById('bDownload').onclick = () => {
+  if (!bJobDone) return;
+  const a = document.createElement('a'); a.href = `/api/bulk/${bJobDone}/download`; a.click();
+};
+
+// ---- server blocklist (count only; the terms never reach the browser) ----
+let lockedTerms = 0;
+fetch('/api/config').then(r => r.ok ? r.json() : null).then(cfg => {
+  if (!cfg) return;
+  if (cfg.device) document.getElementById('device').textContent = (cfg.device.startsWith('cuda') ? '⚡ GPU: ' : 'CPU') + (cfg.device.startsWith('cuda') ? cfg.device.replace(/^cuda(:\d+)? /, '') : '');
+  lockedTerms = cfg.blocklist_terms;
+  const note = document.getElementById('lockNote');
+  note.hidden = !lockedTerms;
+  note.textContent = `🔒 Plus ${lockedTerms} protected term${lockedTerms === 1 ? '' : 's'} from the server blocklist, always redacted. These can't be viewed or changed here.`;
+}).catch(() => {});
+
+let savedTab = 'text';
+try { savedTab = localStorage.getItem('tab') || 'text'; } catch {}
+showTab(['text', 'files', 'bulk', 'unredact'].includes(savedTab) ? savedTab : 'text');
+
+document.getElementById('go').onclick = run;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ({ unredact: restore, bulk: bStart }[activeTab] || run)();
+});
+</script>
+</body>
+</html>
