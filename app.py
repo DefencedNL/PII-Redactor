@@ -3,7 +3,8 @@
 Run:  .venv/bin/python app.py   then open http://localhost:8765
 
 Environment: PORT (8765), HOST (127.0.0.1), DEVICE (auto | cuda | cuda:1 | cpu),
-             BLOCKLIST_FILE (blocklist.txt), BLOCKLIST_REQUIRED (1 = refuse to redact if the file is missing)
+             BLOCKLIST_FILE (blocklist.txt), BLOCKLIST_REQUIRED (1 = refuse to redact if the file is missing),
+             ALLOWLIST_FILE (allowlist.txt, terms the model must never redact),
 """
 from pathlib import Path
 
@@ -111,15 +112,77 @@ def load_blocklist():
     return _blocklist["terms"]
 
 
+# Server-side allowlist: terms the model must never redact, even at high confidence
+# (generic standards/frameworks/acronyms it otherwise mistakes for organizations).
+# Unlike the blocklist, a missing or unreadable file fails open (nothing is allowlisted,
+# so redaction proceeds as if it didn't exist) since that only over-redacts, never leaks.
+ALLOWLIST_FILE = Path(os.environ.get("ALLOWLIST_FILE", Path(__file__).parent / "allowlist.txt"))
+_allowlist = {"mtime": None, "terms": []}
+
+
+def load_allowlist():
+    """Terms from ALLOWLIST_FILE, re-read whenever the file changes (no restart needed)."""
+    try:
+        mtime = ALLOWLIST_FILE.stat().st_mtime
+    except FileNotFoundError:
+        return []
+    if mtime != _allowlist["mtime"]:
+        try:
+            lines = ALLOWLIST_FILE.read_text(encoding="utf-8-sig").splitlines()
+        except Exception as e:
+            print(f"Allowlist {ALLOWLIST_FILE.name} exists but can't be read ({e}); ignoring it", flush=True)
+            return _allowlist["terms"]
+        lines = [l for l in (l.strip() for l in lines) if l and not l.startswith("#")]
+        _allowlist.update(mtime=mtime, terms=lines)
+    return _allowlist["terms"]
+
+
+# Common legal-entity suffixes: always optional at the end of a term, so one entry
+# ("Novo Nordisk" or "Novo Nordisk A/S") catches the name with or without any of these.
+COMPANY_SUFFIXES = [
+    "B.V.", "BV", "N.V.", "NV", "A/S", "AG", "S.A.", "SA", "GmbH",
+    "Ltd.", "Ltd", "Limited", "LLC", "LLP", "PLC", "Plc",
+    "Inc.", "Inc", "Incorporated", "Corp.", "Corp", "Corporation",
+    "Co.", "Company", "Group", "Holding", "Holdings",
+]
+_SUFFIX_NORM = {s.strip(".").upper() for s in COMPANY_SUFFIXES}
+_SUFFIX_ALT = "|".join(re.escape(s) for s in sorted(COMPANY_SUFFIXES, key=len, reverse=True))
+
+
+def _term_pattern(term):
+    """Regex body (no boundary anchors) matching a term and its common variants.
+
+    Words may be separated by any whitespace, hyphens, or nothing, so spacing,
+    hyphenation and run-together drift ("Arbo Unie" / "Arbo-Unie" / "ArboUnie")
+    all match the same entry. A trailing legal-entity suffix already written in
+    the term (e.g. "A/S" in "Novo Nordisk A/S") is stripped from the required
+    part and folded into the same optional-suffix group as every other known
+    suffix, so the bare name and any suffixed form both match.
+    """
+    words = term.split()
+    if len(words) > 1 and words[-1].strip(".").upper() in _SUFFIX_NORM:
+        words = words[:-1]
+    body = r"[\s\-]*".join(re.escape(w) for w in words)
+    return rf"{body}(?:[\s\-]*(?:{_SUFFIX_ALT}))?"
+
+
 def find_always(text, terms):
-    """Case-insensitive whole-word matches; whitespace inside a term matches any whitespace."""
+    """Case-insensitive whole-word matches, tolerant of spacing/hyphenation drift
+    and common legal-entity suffixes (see _term_pattern)."""
     spans = []
     for term, label, source in terms:
-        pattern = r"\s+".join(re.escape(w) for w in term.split())
+        pattern = _term_pattern(term)
         for m in re.finditer(rf"(?<!\w){pattern}(?!\w)", text, re.IGNORECASE):
             spans.append({"start": m.start(), "end": m.end(), "label": label,
                           "text": m.group(), "score": None, "source": source})
     return spans
+
+
+def is_allowed(span_text, allow_terms):
+    """True if span_text (a model-detected entity) is entirely one allowlist term, e.g. a
+    standard or framework name like "ISO 27001" the model otherwise mistakes for an organization."""
+    span_text = span_text.strip()
+    return any(re.fullmatch(_term_pattern(term), span_text, re.IGNORECASE) for term in allow_terms)
 
 
 def merge_overlaps(text, spans):
@@ -153,13 +216,17 @@ def find_spans(text, labels, threshold, always=()):
                 text, labels, threshold=threshold,
                 include_spans=True, include_confidence=True,
             )
+        allow_terms = load_allowlist()
         for label, items in result.get("entities", {}).items():
             for item in items:
+                entity_text = text[item["start"]:item["end"]]
+                if allow_terms and is_allowed(entity_text, allow_terms):
+                    continue
                 spans.append({
                     "start": item["start"],
                     "end": item["end"],
                     "label": label,
-                    "text": text[item["start"]:item["end"]],
+                    "text": entity_text,
                     "score": item.get("confidence"),
                     "source": "model",
                 })
@@ -368,8 +435,10 @@ def bulk_download(jid: str):
 
 @app.get("/api/config")
 def config():
-    """What the page may know about the server config: only the number of blocklist terms, never the terms."""
-    return {"blocklist_terms": len(load_blocklist()), "blocklist_file": BLOCKLIST_FILE.name, "device": device_info()}
+    """What the page may know about the server config: only term counts, never the terms themselves."""
+    return {
+        "blocklist_terms": len(load_blocklist()), "blocklist_file": BLOCKLIST_FILE.name,
+        "allowlist_terms": len(load_allowlist()), "allowlist_file": ALLOWLIST_FILE.name,
 
 
 @app.get("/", response_class=HTMLResponse)

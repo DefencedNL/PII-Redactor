@@ -664,15 +664,18 @@ document.getElementById('bDownload').onclick = () => {
   const a = document.createElement('a'); a.href = `/api/bulk/${bJobDone}/download`; a.click();
 };
 
-// ---- server blocklist (count only; the terms never reach the browser) ----
+// ---- server blocklist/allowlist (counts only; the terms never reach the browser) ----
 let lockedTerms = 0;
 fetch('/api/config').then(r => r.ok ? r.json() : null).then(cfg => {
   if (!cfg) return;
   if (cfg.device) document.getElementById('device').textContent = (cfg.device.startsWith('cuda') ? '⚡ GPU: ' : 'CPU') + (cfg.device.startsWith('cuda') ? cfg.device.replace(/^cuda(:\d+)? /, '') : '');
   lockedTerms = cfg.blocklist_terms;
   const note = document.getElementById('lockNote');
-  note.hidden = !lockedTerms;
-  note.textContent = `🔒 Plus ${lockedTerms} protected term${lockedTerms === 1 ? '' : 's'} from the server blocklist, always redacted. These can't be viewed or changed here.`;
+  note.hidden = !lockedTerms && !cfg.allowlist_terms;
+  const parts = [];
+  if (lockedTerms) parts.push(`🔒 ${lockedTerms} protected term${lockedTerms === 1 ? '' : 's'} from the server blocklist, always redacted`);
+  if (cfg.allowlist_terms) parts.push(`✅ ${cfg.allowlist_terms} term${cfg.allowlist_terms === 1 ? '' : 's'} the model is never allowed to redact`);
+  note.textContent = parts.join('. ') + (parts.length ? '. These can\'t be viewed or changed here.' : '');
 }).catch(() => {});
 
 let savedTab = 'text';

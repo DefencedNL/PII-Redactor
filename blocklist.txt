@@ -3,7 +3,12 @@
 #
 # - One customer name, word or phrase per line.
 # - Matching ignores case and only matches whole words ("Acme" won't match "Acmeco").
-#   Spaces inside a phrase match any spacing, including line breaks.
+#   Spaces inside a phrase match any spacing, hyphens or no gap at all, so "Arbo Unie"
+#   also catches "Arbo-Unie" and "ArboUnie".
+# - A trailing legal-entity suffix (B.V., N.V., Inc., Corp., GmbH, Ltd., LLC, A/S,
+#   Group, Holding, ...) is always optional and interchangeable: "Aalberts" alone
+#   also catches "Aalberts B.V." or "Aalberts N.V.", and writing the full
+#   "Novo Nordisk A/S" also catches the bare "Novo Nordisk". No need to list both.
 # - Default tag is "customer" -> placeholders like [CUSTOMER_1].
 #   Use "= tag" to choose another one, e.g.  Novo Nordisk A/S = company
 # - Lines starting with # are comments.

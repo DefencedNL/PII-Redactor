@@ -1,0 +1,22 @@
+# Server allowlist: these terms are NEVER redacted, even if the model tags them
+# as an organization, company or other entity with high confidence.
+#
+# Use this for generic standards, frameworks, acronyms and department names that
+# aren't actually PII but that the model sometimes mistakes for a customer or
+# organization name.
+#
+# - One term per line, matched whole-word, case-insensitive (same spacing/
+#   hyphenation tolerance as blocklist.txt). No "= tag" here: it applies no
+#   matter what label the model used.
+# - Only suppresses the model's own guesses. Anything in blocklist.txt or the
+#   page's "Always redact" box is still always redacted, regardless of this file.
+# - Lines starting with # are comments.
+# - Changes apply on the next redaction; no restart needed.
+
+ISMS
+ISO
+ISO 27001
+ISO/NEN
+NEN 7510
+Act
+directie

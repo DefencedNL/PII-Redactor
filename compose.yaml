@@ -15,6 +15,7 @@ services:
       # read-only and never baked into the image. Edits are picked up live when the file is
       # changed in place; if an editor replaces the file, restart the container.
       - ./blocklist.txt:/config/blocklist.txt:ro
+      - ./allowlist.txt:/config/allowlist.txt:ro
       - models:/models
     restart: "no"
 

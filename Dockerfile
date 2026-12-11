@@ -39,6 +39,7 @@ ENV HOST=0.0.0.0 \
     DEVICE=auto \
     HF_HOME=/models \
     BLOCKLIST_FILE=/config/blocklist.txt \
+    ALLOWLIST_FILE=/config/allowlist.txt \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
