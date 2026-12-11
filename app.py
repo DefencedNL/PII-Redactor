@@ -14,6 +14,7 @@ import base64
 import json
 import os
 import re
+import subprocess
 import threading
 from datetime import datetime
 from urllib.parse import quote
@@ -59,6 +60,48 @@ def device_info():
     if DEVICE.startswith("cuda"):
         return f"{DEVICE} ({torch.cuda.get_device_name(torch.device(DEVICE))})"
     return "cpu"
+
+
+# GPU_FIELDS/csv order must match: nvidia-smi fills in "N/A" for a field the card doesn't
+# support, which _num() below turns into None rather than crashing the parse.
+GPU_FIELDS = ["index", "name", "utilization.gpu", "utilization.memory",
+              "memory.used", "memory.total", "power.draw", "power.limit", "temperature.gpu"]
+
+
+def gpu_stats():
+    """Live load/memory/power/temperature via nvidia-smi (needs NVIDIA_DRIVER_CAPABILITIES
+    to include "utility", already set in the Dockerfile). None of this comes from PyTorch:
+    it reflects the whole GPU, including anything else using it on the host."""
+    if not DEVICE.startswith("cuda"):
+        return {"available": False, "reason": "not using a GPU (DEVICE=cpu)"}
+    try:
+        out = subprocess.run(
+            ["nvidia-smi", f"--query-gpu={','.join(GPU_FIELDS)}", "--format=csv,noheader,nounits"],
+            capture_output=True, text=True, timeout=5, check=True,
+        ).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        return {"available": False, "reason": f"nvidia-smi unavailable ({type(e).__name__})"}
+
+    def _num(x):
+        try:
+            return float(x)
+        except ValueError:
+            return None  # "N/A": this card/driver doesn't report that field
+
+    gpus = []
+    for line in out.strip().splitlines():
+        parts = [p.strip() for p in line.split(",")]
+        if len(parts) != len(GPU_FIELDS):
+            continue
+        idx, name, load, mem_util, mem_used, mem_total, power_draw, power_limit, temp = parts
+        gpus.append({
+            "index": int(idx), "name": name,
+            "load_percent": _num(load), "memory_util_percent": _num(mem_util),
+            "memory_used_mb": _num(mem_used), "memory_total_mb": _num(mem_total),
+            "power_draw_w": _num(power_draw), "power_limit_w": _num(power_limit),
+            "temperature_c": _num(temp),
+        })
+    return {"available": bool(gpus), "gpus": gpus}
 
 
 print(f"PII redactor: model on {device_info()}", flush=True)
@@ -445,6 +488,11 @@ def config():
         "allowlist_terms": len(load_allowlist()), "allowlist_file": ALLOWLIST_FILE.name,
         "device": device_info(), "model_id": MODEL_ID,
     }
+
+
+@app.get("/api/gpu")
+def gpu():
+    return gpu_stats()
 
 
 # ---- trainer page: collect examples from this app's own usage, fine-tune on them ----

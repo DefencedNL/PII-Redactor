@@ -36,6 +36,9 @@
   .pill { display:inline-block; background:var(--accent); color:#fff; border-radius:999px; padding:1px 9px; font-size:12px; margin:2px 4px 2px 0; }
   .status-ok { color:#2a8a3e; } .status-err { color:#d33; } .status-run { color:var(--accent); }
   .err { color:#d33; }
+  .gpu-bar { height:6px; border-radius:3px; background:var(--border); overflow:hidden; margin-top:3px; }
+  .gpu-bar div { height:100%; background:var(--accent); }
+  .gpu-card + .gpu-card { margin-top:12px; padding-top:12px; border-top:1px solid var(--border); }
 </style>
 </head>
 <body>
@@ -44,6 +47,11 @@
   <p class="hint">Fine-tune the PII model on examples collected from your own documents: entries you add here, and
     false positives you flag in the main page's entity table. See
     <a href="https://github.com/fastino-ai/GLiNER2#-training-custom-models" target="_blank" rel="noopener">GLiNER2 training docs</a>.</p>
+
+  <div class="card">
+    <label class="h">GPU</label>
+    <div id="gpuStats" class="hint">Checking…</div>
+  </div>
 
   <div class="card">
     <label class="h">Add a training example</label>
@@ -82,6 +90,33 @@
 
 <script>
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- GPU stats ----
+const fmtPct = v => v == null ? '—' : `${v.toFixed(0)}%`;
+const fmtMb = v => v == null ? '—' : v >= 1024 ? `${(v / 1024).toFixed(1)} GB` : `${v.toFixed(0)} MB`;
+const fmtW = v => v == null ? '—' : `${v.toFixed(0)} W`;
+const fmtC = v => v == null ? '—' : `${v.toFixed(0)}°C`;
+const gpuBar = pct => `<div class="gpu-bar"><div style="width:${pct == null ? 0 : Math.min(100, Math.max(0, pct))}%"></div></div>`;
+
+async function pollGpu() {
+  const el = document.getElementById('gpuStats');
+  try {
+    const res = await fetch('/api/gpu');
+    const data = await res.json();
+    if (!data.available) { el.innerHTML = esc(data.reason || 'No GPU detected (running on CPU).'); return; }
+    el.innerHTML = data.gpus.map(g => `
+      <div class="gpu-card">
+        <div><strong>${esc(g.name)}</strong> <span class="hint">(GPU ${g.index})</span></div>
+        <div style="margin-top:6px">Load ${fmtPct(g.load_percent)}</div>${gpuBar(g.load_percent)}
+        <div style="margin-top:6px">Memory ${fmtMb(g.memory_used_mb)} / ${fmtMb(g.memory_total_mb)} (${fmtPct(g.memory_util_percent)})</div>${gpuBar(g.memory_util_percent)}
+        <div style="margin-top:6px">Power ${fmtW(g.power_draw_w)} / ${fmtW(g.power_limit_w)} · Temperature ${fmtC(g.temperature_c)}</div>
+      </div>`).join('');
+  } catch {
+    el.innerHTML = '<span class="err">Could not reach the server.</span>';
+  }
+}
+pollGpu();
+setInterval(pollGpu, 3000);
 
 // ---- add-example form ----
 const spansEl = document.getElementById('spans');
