@@ -75,13 +75,28 @@ def add_example(path, text, entities):
     return len(examples)
 
 
+FALSE_POSITIVE_WINDOW = 200  # chars kept on each side of a flagged span, snapped to word boundaries
+
+
+def _crop_window(text, start, end, radius=FALSE_POSITIVE_WINDOW):
+    lo, hi = max(0, start - radius), min(len(text), end + radius)
+    while lo > 0 and not text[lo - 1].isspace():
+        lo -= 1
+    while hi < len(text) and not text[hi].isspace():
+        hi += 1
+    return lo, hi
+
+
 def add_false_positive(path, text, entities, index):
     """entities: the full span list /api/redact returned for `text` (start, end, label, text).
 
-    Builds a corrected record: for the flagged span's label, the true entities are every
-    *other* span of that label already found in this text (what the reviewer left standing),
-    which teaches the model this one specific mention is not that label. If none are left,
-    the label gets an empty list: a straight negative for this text.
+    Builds a corrected record from a small window of text around the flagged span (its
+    surrounding sentence or so), not the whole document: for the flagged span's label, the
+    true entities are every *other* span of that label inside that same window (what the
+    reviewer implicitly left standing by only flagging this one). Cropping to a window keeps
+    that "left standing" assumption honest -- in a long document with many mentions of the
+    same label, asserting all of them correct off the back of one flagged mistake would bake
+    in anything else wrong nearby that the reviewer didn't actually look at.
     """
     if not (0 <= index < len(entities)):
         raise ValueError("Unknown entity index")
@@ -89,10 +104,12 @@ def add_false_positive(path, text, entities, index):
     label = flagged["label"]
     if text[flagged["start"]:flagged["end"]] != flagged["text"]:
         raise ValueError("Entity span does not match the given text")
-    kept = [{"text": e["text"], "start": e["start"], "end": e["end"]}
-            for i, e in enumerate(entities) if i != index and e["label"] == label]
+    lo, hi = _crop_window(text, flagged["start"], flagged["end"])
+    kept = [{"text": e["text"], "start": e["start"] - lo, "end": e["end"] - lo}
+            for i, e in enumerate(entities)
+            if i != index and e["label"] == label and lo <= e["start"] and e["end"] <= hi]
     examples = _read_examples(path)
-    examples.append({"input": text, "output": {"entities": {label: kept}}})
+    examples.append({"input": text[lo:hi], "output": {"entities": {label: kept}}})
     _write_examples(path, examples)
     return len(examples)
 
