@@ -1,0 +1,65 @@
+# Server blocklist: these terms are ALWAYS redacted, in every tab (Text, Files, Bulk),
+# on top of whatever the user picks. They can't be seen or changed from the web page.
+#
+# - One customer name, word or phrase per line.
+# - Matching ignores case and only matches whole words ("Acme" won't match "Acmeco").
+#   Spaces inside a phrase match any spacing, including line breaks.
+# - Default tag is "customer" -> placeholders like [CUSTOMER_1].
+#   Use "= tag" to choose another one, e.g.  Novo Nordisk A/S = company
+# - Lines starting with # are comments.
+# - Changes apply on the next redaction; no restart needed.
+#
+# Examples (remove the # to activate):
+# Acme Corporation
+# Acme Corp
+# Defenced B.V. = company
+Aalberts        = company
+Aartsen  = company
+Additive Industries  = company
+Ahrend  = company
+Arbo Unie  = company
+Assai  = company
+AWL  = company
+Beyonder  = company
+Bredenoord  = company
+Contiweb  = company
+Cornelissen  = company
+DCMF  = company
+De Rijke  = company
+Defenced  = company
+GBTwente  = company
+Gelre Ziekenhuizen  = company
+Gilde Healthcare  = company
+Heinen en Hopman  = company
+Hertek  = company
+HoppieZorg  = company
+Huisartsen Eemland  = company
+Innova  = company
+JAJO  = company
+Lifetri  = company
+Maasstad Ingenieurs  = company
+Microvida  = company
+Mitsubishi Motors EU  = company
+Munckhof  = company
+Nabuurs  = company
+Omniboost  = company
+OOM  = company
+Pantein  = company
+Perspectief  = company
+Reym  = company
+SHV Energy  = company
+Skal  = company
+SMART Photonics  = company
+Social Deal  = company
+StitchD  = company
+Stroomz  = company
+Van Dorp  = company
+van Mossel  = company
+Vaxxinova  = company
+Vespo  = company
+VIVA! Zorggroep  = company
+Voortman Steel Machinery  = company
+Vos Logistics  = company
+VTS  = company
+Woningborg  = company
+Zoku  = company

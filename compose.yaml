@@ -1,0 +1,22 @@
+# CPU:             docker compose up --build           (stop: Ctrl+C, or docker compose down)
+# NVIDIA GPU:      docker compose -f compose.yaml -f compose.gpu.yaml up --build
+# Then open http://localhost:8765 (only reachable from this machine).
+services:
+  redactor:
+    build: .
+    image: pii-redactor
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      DEVICE: auto
+      # refuse to redact when the blocklist mount is missing, instead of silently skipping it
+      BLOCKLIST_REQUIRED: "1"
+    volumes:
+      # read-only and never baked into the image. Edits are picked up live when the file is
+      # changed in place; if an editor replaces the file, restart the container.
+      - ./blocklist.txt:/config/blocklist.txt:ro
+      - models:/models
+    restart: "no"
+
+volumes:
+  models:
