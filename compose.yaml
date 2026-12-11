@@ -22,6 +22,8 @@ services:
       # Both are directory mounts on purpose: a single-file bind mount silently becomes a
       # directory if the host file doesn't exist yet (it's gitignored, so a fresh clone won't
       # have it), which then crashes the app with "IsADirectoryError" instead of just working.
+      # The container writes to them as uid 1000; if you get "Permission denied" the first
+      # time anything trains, run on the host: sudo chown -R 1000:1000 training_data trained_models
       - ./training_data:/config/training_data
       - ./trained_models:/config/trained_models
       - models:/models
