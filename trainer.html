@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PII Redactor — Trainer</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#6b7280; --border:#d9dde3; --accent:#2f6feb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --fg:#e6e8eb; --muted:#9aa3ae; --border:#2f3540; --accent:#5b8ef5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h1 a { color: var(--muted); font-size: 13px; font-weight: normal; margin-left: 10px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+  label.h { display:block; font-weight:600; margin-bottom:6px; }
+  .hint { color:var(--muted); font-size:13px; }
+  textarea, input[type=text], input[type=number] { width:100%; padding:10px; border:1px solid var(--border); border-radius:8px; background:transparent; color:inherit; font:inherit; }
+  textarea { min-height:100px; resize:vertical; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .span-row { display:flex; gap:8px; align-items:center; margin-top:8px; }
+  .span-row input[type=text] { flex:1; }
+  .span-row select { padding:8px; border:1px solid var(--border); border-radius:8px; background:transparent; color:inherit; font:inherit; }
+  button { font:inherit; }
+  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font-weight:600; cursor:pointer; }
+  button.go:disabled { opacity:.6; cursor:wait; }
+  button.ghost { background:transparent; border:1px solid var(--border); color:inherit; border-radius:8px; padding:8px 12px; cursor:pointer; }
+  button.icon { background:transparent; border:0; color:var(--muted); cursor:pointer; font-size:15px; }
+  button.icon:hover { color:#d33; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; }
+  code { font-family:ui-monospace, monospace; font-size:13px; background:color-mix(in srgb, var(--fg) 8%, transparent); padding:1px 5px; border-radius:4px; }
+  .pill { display:inline-block; background:var(--accent); color:#fff; border-radius:999px; padding:1px 9px; font-size:12px; margin:2px 4px 2px 0; }
+  .status-ok { color:#2a8a3e; } .status-err { color:#d33; } .status-run { color:var(--accent); }
+  .err { color:#d33; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Trainer <a href="/">← back to redactor</a></h1>
+  <p class="hint">Fine-tune the PII model on examples collected from your own documents: entries you add here, and
+    false positives you flag in the main page's entity table. See
+    <a href="https://github.com/fastino-ai/GLiNER2#-training-custom-models" target="_blank" rel="noopener">GLiNER2 training docs</a>.</p>
+
+  <div class="card">
+    <label class="h">Add a training example</label>
+    <textarea id="exText" placeholder="Paste or type a sentence or paragraph, e.g.&#10;Please contact Maria Jensen at maria.jensen@example.dk."></textarea>
+    <div id="spans"></div>
+    <div class="row">
+      <button class="ghost" id="addSpan" type="button">+ add entity</button>
+    </div>
+    <div class="row">
+      <button class="go" id="saveExample">Save example</button>
+      <span id="saveStatus" class="hint"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <label class="h">Dataset</label>
+    <div id="stats" class="hint">Loading…</div>
+    <table style="margin-top:10px">
+      <thead><tr><th>Text</th><th>Entities</th><th></th></tr></thead>
+      <tbody id="examples"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <label class="h">Train</label>
+    <p class="hint">Runs in the background on this server and shares the GPU with live redaction, so redaction
+      requests pause until it finishes. Needs at least 5 examples.</p>
+    <div class="row">
+      <label>Epochs <input id="epochs" type="number" value="10" min="1" max="200" style="width:70px"></label>
+      <label>Batch size <input id="batchSize" type="number" value="8" min="1" max="64" style="width:70px"></label>
+      <button class="go" id="startTrain">Start training</button>
+    </div>
+    <div id="trainStatus" class="hint" style="margin-top:10px"></div>
+  </div>
+</main>
+
+<script>
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// ---- add-example form ----
+const spansEl = document.getElementById('spans');
+function addSpanRow(label = '', text = '') {
+  const row = document.createElement('div');
+  row.className = 'span-row';
+  row.innerHTML = `
+    <input type="text" class="span-label" placeholder="label, e.g. person" value="${esc(label)}">
+    <input type="text" class="span-text" placeholder="exact text in the example above" value="${esc(text)}">
+    <button type="button" class="icon remove">✕</button>`;
+  row.querySelector('.remove').onclick = () => row.remove();
+  spansEl.appendChild(row);
+}
+document.getElementById('addSpan').onclick = () => addSpanRow();
+addSpanRow();
+
+document.getElementById('saveExample').onclick = async () => {
+  const text = document.getElementById('exText').value.trim();
+  const status = document.getElementById('saveStatus');
+  const entities = {};
+  spansEl.querySelectorAll('.span-row').forEach(row => {
+    const label = row.querySelector('.span-label').value.trim();
+    const mention = row.querySelector('.span-text').value.trim();
+    if (label && mention) (entities[label] ??= []).push(mention);
+  });
+  if (!text || !Object.keys(entities).length) { status.textContent = 'Add text and at least one entity.'; status.className = 'hint err'; return; }
+  status.textContent = 'Saving…'; status.className = 'hint';
+  try {
+    const res = await fetch('/api/train/examples', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text, entities }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    document.getElementById('exText').value = '';
+    spansEl.innerHTML = ''; addSpanRow();
+    status.textContent = 'Saved.'; status.className = 'hint status-ok';
+    loadExamples();
+  } catch (err) {
+    status.textContent = `Failed: ${err.message}`; status.className = 'hint err';
+  }
+};
+
+// ---- dataset list ----
+async function loadExamples() {
+  const res = await fetch('/api/train/examples');
+  const data = await res.json();
+  const stats = document.getElementById('stats');
+  stats.innerHTML = `${data.count} example${data.count === 1 ? '' : 's'}` +
+    (Object.keys(data.label_counts).length
+      ? ' · ' + Object.entries(data.label_counts).map(([l, n]) => `<span class="pill">${esc(l)} ${n}</span>`).join('')
+      : '');
+  const body = document.getElementById('examples');
+  body.innerHTML = data.examples.length ? data.examples.map((e, i) => {
+    const preview = e.input.length > 140 ? e.input.slice(0, 140) + '…' : e.input;
+    const ents = Object.entries(e.entities).map(([label, mentions]) =>
+      `<div><strong>${esc(label)}</strong>: ${mentions.map(m => typeof m === 'string' ? esc(m) : esc(m.text)).join(', ') || '<span class="hint">(none — negative example)</span>'}</div>`
+    ).join('');
+    return `<tr><td>${esc(preview)}</td><td>${ents}</td><td><button class="icon remove-ex" data-i="${i}">✕</button></td></tr>`;
+  }).join('') : '<tr><td colspan="3" class="hint">No examples yet</td></tr>';
+}
+document.getElementById('examples').addEventListener('click', async e => {
+  const btn = e.target.closest('.remove-ex');
+  if (!btn) return;
+  if (!confirm('Delete this example?')) return;
+  await fetch(`/api/train/examples/${btn.dataset.i}`, { method: 'DELETE' });
+  loadExamples();
+});
+loadExamples();
+
+// ---- training ----
+let polling = null;
+function renderTrainStatus(st) {
+  const el = document.getElementById('trainStatus');
+  const btn = document.getElementById('startTrain');
+  if (!st) { el.textContent = ''; return; }
+  if (st.status === 'queued' || st.status === 'running') {
+    btn.disabled = true;
+    const secs = Math.round(Date.now() / 1000 - st.created);
+    el.innerHTML = `<span class="status-run">⏳ ${st.status}</span> — ${st.total_examples} examples, ${secs}s elapsed. This page keeps checking every few seconds.`;
+  } else if (st.status === 'done') {
+    btn.disabled = false;
+    el.innerHTML = `<span class="status-ok">✓ done.</span> Saved to <code>${esc(st.output_dir)}</code>.<br>` +
+      `To use it, on the server run:<br><code>./reload_model.sh ${esc(st.output_dir)}</code>`;
+    clearInterval(polling); polling = null;
+  } else if (st.status === 'error') {
+    btn.disabled = false;
+    el.innerHTML = `<span class="status-err">✗ failed:</span> ${esc(st.error)}`;
+    clearInterval(polling); polling = null;
+  }
+}
+async function pollStatus() {
+  const res = await fetch('/api/train/status');
+  if (res.status === 404) return;
+  renderTrainStatus(await res.json());
+}
+pollStatus();
+document.getElementById('startTrain').onclick = async () => {
+  const btn = document.getElementById('startTrain');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/train/start', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ num_epochs: +document.getElementById('epochs').value, batch_size: +document.getElementById('batchSize').value }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    if (polling) clearInterval(polling);
+    polling = setInterval(pollStatus, 4000);
+    pollStatus();
+  } catch (err) {
+    document.getElementById('trainStatus').innerHTML = `<span class="status-err">✗ ${esc(err.message)}</span>`;
+    btn.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

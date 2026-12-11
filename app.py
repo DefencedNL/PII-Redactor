@@ -5,6 +5,8 @@ Run:  .venv/bin/python app.py   then open http://localhost:8765
 Environment: PORT (8765), HOST (127.0.0.1), DEVICE (auto | cuda | cuda:1 | cpu),
              BLOCKLIST_FILE (blocklist.txt), BLOCKLIST_REQUIRED (1 = refuse to redact if the file is missing),
              ALLOWLIST_FILE (allowlist.txt, terms the model must never redact),
+             MODEL_ID (fastino/gliner2-privacy-filter-PII-multi, or a local path to a fine-tuned checkpoint),
+             TRAINING_DATA_FILE (training_data.jsonl), TRAINED_MODELS_DIR (trained_models/)
 """
 from pathlib import Path
 
@@ -27,11 +29,13 @@ from scripts.textfile import TextFile
 from scripts.xlsx_redact import XlsxText
 from scripts.unredact import find_placeholders, parse_mapping, restore_text
 from scripts import bulk
+from scripts import trainer
 import mimetypes
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-MODEL_ID = "fastino/gliner2-privacy-filter-PII-multi"
+# A local checkpoint path (e.g. from the Trainer page) works here too, once reload_model.sh has set it.
+MODEL_ID = os.environ.get("MODEL_ID", "fastino/gliner2-privacy-filter-PII-multi")
 
 
 def pick_device():
@@ -439,6 +443,86 @@ def config():
     return {
         "blocklist_terms": len(load_blocklist()), "blocklist_file": BLOCKLIST_FILE.name,
         "allowlist_terms": len(load_allowlist()), "allowlist_file": ALLOWLIST_FILE.name,
+        "device": device_info(), "model_id": MODEL_ID,
+    }
+
+
+# ---- trainer page: collect examples from this app's own usage, fine-tune on them ----
+# https://github.com/fastino-ai/GLiNER2#-training-custom-models
+
+TRAINING_DATA_FILE = Path(os.environ.get("TRAINING_DATA_FILE", Path(__file__).parent / "training_data.jsonl"))
+TRAINED_MODELS_DIR = Path(os.environ.get("TRAINED_MODELS_DIR", Path(__file__).parent / "trained_models"))
+
+
+class TrainExample(BaseModel):
+    text: str
+    entities: dict[str, list[str]]  # {label: [mention, ...]}
+
+
+class FalsePositive(BaseModel):
+    text: str
+    entities: list[dict]  # the /api/redact span list this text produced
+    index: int  # which of those spans is wrong
+
+
+class TrainStart(BaseModel):
+    num_epochs: int = Field(10, ge=1, le=200)
+    batch_size: int = Field(8, ge=1, le=64)
+
+
+@app.get("/api/train/examples")
+def train_examples():
+    return trainer.list_examples(TRAINING_DATA_FILE)
+
+
+@app.post("/api/train/examples")
+def train_add_example(req: TrainExample):
+    try:
+        count = trainer.add_example(TRAINING_DATA_FILE, req.text, req.entities)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"count": count}
+
+
+@app.delete("/api/train/examples/{index}")
+def train_delete_example(index: int):
+    try:
+        count = trainer.delete_example(TRAINING_DATA_FILE, index)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"count": count}
+
+
+@app.post("/api/train/false_positive")
+def train_false_positive(req: FalsePositive):
+    try:
+        count = trainer.add_false_positive(TRAINING_DATA_FILE, req.text, req.entities, req.index)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"count": count}
+
+
+@app.post("/api/train/start")
+def train_start(req: TrainStart):
+    try:
+        jid = trainer.start(TRAINING_DATA_FILE, TRAINED_MODELS_DIR, MODEL_ID, DEVICE, MODEL_LOCK,
+                            req.num_epochs, req.batch_size)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    return {"job": jid}
+
+
+@app.get("/api/train/status")
+def train_status():
+    st = trainer.job_status()
+    if st is None:
+        raise HTTPException(404, "No training job has been started yet")
+    return st
+
+
+@app.get("/trainer", response_class=HTMLResponse)
+def trainer_page():
+    return (Path(__file__).parent / "trainer.html").read_text()
 
 
 @app.get("/", response_class=HTMLResponse)

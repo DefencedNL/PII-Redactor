@@ -11,11 +11,16 @@ services:
       DEVICE: auto
       # refuse to redact when the blocklist mount is missing, instead of silently skipping it
       BLOCKLIST_REQUIRED: "1"
+      # reload_model.sh writes this to .env after a training run; see trained_models/
+      MODEL_ID: ${MODEL_ID:-fastino/gliner2-privacy-filter-PII-multi}
     volumes:
       # read-only and never baked into the image. Edits are picked up live when the file is
       # changed in place; if an editor replaces the file, restart the container.
       - ./blocklist.txt:/config/blocklist.txt:ro
       - ./allowlist.txt:/config/allowlist.txt:ro
+      # read-write: the Trainer page appends examples here, and writes new checkpoints here
+      - ./training_data.jsonl:/config/training_data.jsonl
+      - ./trained_models:/config/trained_models
       - models:/models
     restart: "no"
 

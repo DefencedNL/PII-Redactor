@@ -28,7 +28,7 @@ RUN pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
  && python -c "import torch; print('torch', torch.__version__, 'CUDA', torch.version.cuda)"
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /config && chown app /models
-COPY app.py index.html ./
+COPY app.py index.html trainer.html ./
 COPY scripts ./scripts
 USER app
 
@@ -40,6 +40,8 @@ ENV HOST=0.0.0.0 \
     HF_HOME=/models \
     BLOCKLIST_FILE=/config/blocklist.txt \
     ALLOWLIST_FILE=/config/allowlist.txt \
+    TRAINING_DATA_FILE=/config/training_data.jsonl \
+    TRAINED_MODELS_DIR=/config/trained_models \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 

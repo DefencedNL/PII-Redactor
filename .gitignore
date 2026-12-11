@@ -1,2 +1,7 @@
 .venv
 AI-testing
+
+# real document text and fine-tuned weights: sensitive, never committed
+training_data.jsonl
+trained_models/*
+!trained_models/.gitkeep
