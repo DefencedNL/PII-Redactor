@@ -6,7 +6,7 @@ Environment: PORT (8765), HOST (127.0.0.1), DEVICE (auto | cuda | cuda:1 | cpu),
              BLOCKLIST_FILE (blocklist.txt), BLOCKLIST_REQUIRED (1 = refuse to redact if the file is missing),
              ALLOWLIST_FILE (allowlist.txt, terms the model must never redact),
              MODEL_ID (fastino/gliner2-privacy-filter-PII-multi, or a local path to a fine-tuned checkpoint),
-             TRAINING_DATA_FILE (training_data.jsonl), TRAINED_MODELS_DIR (trained_models/)
+             TRAINING_DATA_FILE (training_data/examples.jsonl), TRAINED_MODELS_DIR (trained_models/)
 """
 from pathlib import Path
 
@@ -498,7 +498,7 @@ def gpu():
 # ---- trainer page: collect examples from this app's own usage, fine-tune on them ----
 # https://github.com/fastino-ai/GLiNER2#-training-custom-models
 
-TRAINING_DATA_FILE = Path(os.environ.get("TRAINING_DATA_FILE", Path(__file__).parent / "training_data.jsonl"))
+TRAINING_DATA_FILE = Path(os.environ.get("TRAINING_DATA_FILE", Path(__file__).parent / "training_data" / "examples.jsonl"))
 TRAINED_MODELS_DIR = Path(os.environ.get("TRAINED_MODELS_DIR", Path(__file__).parent / "trained_models"))
 
 

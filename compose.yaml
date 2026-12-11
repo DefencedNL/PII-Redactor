@@ -18,8 +18,11 @@ services:
       # changed in place; if an editor replaces the file, restart the container.
       - ./blocklist.txt:/config/blocklist.txt:ro
       - ./allowlist.txt:/config/allowlist.txt:ro
-      # read-write: the Trainer page appends examples here, and writes new checkpoints here
-      - ./training_data.jsonl:/config/training_data.jsonl
+      # read-write: the Trainer page appends examples here, and writes new checkpoints here.
+      # Both are directory mounts on purpose: a single-file bind mount silently becomes a
+      # directory if the host file doesn't exist yet (it's gitignored, so a fresh clone won't
+      # have it), which then crashes the app with "IsADirectoryError" instead of just working.
+      - ./training_data:/config/training_data
       - ./trained_models:/config/trained_models
       - models:/models
     restart: "no"

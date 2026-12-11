@@ -1,7 +1,11 @@
 .venv
 AI-testing
 
-# real document text and fine-tuned weights: sensitive, never committed
-training_data.jsonl
+# real document text and fine-tuned weights: sensitive, never committed.
+# the directories themselves (and .gitkeep) stay tracked so a fresh clone always has them --
+# a missing bind-mount source gets silently created as a directory by Docker, which then
+# crashes the app (IsADirectoryError) instead of just working.
+training_data/*
+!training_data/.gitkeep
 trained_models/*
 !trained_models/.gitkeep
