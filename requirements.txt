@@ -1,0 +1,16 @@
+gliner2==2.2.0
+# gliner2 imports these but does not declare them
+transformers==5.27.0
+huggingface-hub==2.6.0
+fastapi==0.166.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+python-docx==1.2.0
+# PyMuPDF 2.x shifts text after redactions (MuPDF 1.28 regression); keep on 1.26
+pymupdf==1.26.7
+lxml==6.2.1
+numpy==2.5.5
+# local venv: the PyPI wheel bundles CUDA 13 (NVIDIA driver >= 580). For driver 525-579 use
+#   pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+# The Docker image picks its own torch build (see Dockerfile).
+torch==2.15.0

@@ -3,14 +3,17 @@
 #   docker compose -f compose.yaml -f compose.gpu.yaml up --build     # NVIDIA GPU
 #   docker compose up --build                                         # CPU only
 #
-# The default PyTorch wheel from PyPI already contains the CUDA 13 runtime, so no CUDA base image is
-# needed; the host only needs the NVIDIA driver (>= 580) and the NVIDIA Container Toolkit.
-# Other builds via TORCH_INDEX, e.g. for an older driver or a small CPU-only image:
-#   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu128
-#   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu
+# The PyTorch wheel brings its own CUDA runtime, so no CUDA base image is needed; the host only needs
+# the NVIDIA driver and the NVIDIA Container Toolkit.
+#
+# Default: torch 2.14.1 + CUDA 12.6, which runs on NVIDIA driver >= 525 (e.g. 550).
+# Other builds:
+#   driver >= 580 (CUDA 13, newest torch):  --build-arg TORCH_VERSION=2.15.0 --build-arg TORCH_INDEX=https://pypi.org/simple
+#   small CPU-only image:                   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cpu
 FROM python:3.14-slim
 
-ARG TORCH_INDEX=
+ARG TORCH_VERSION=2.14.1
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -18,8 +21,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN if [ -n "$TORCH_INDEX" ]; then pip install "torch==2.15.0" --index-url "$TORCH_INDEX"; fi \
- && pip install -r requirements.txt
+# torch first from the chosen index; the torch pin in requirements.txt is for the local venv only
+RUN pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
+ && grep -v '^torch==' requirements.txt > /tmp/requirements.txt \
+ && pip install -r /tmp/requirements.txt \
+ && python -c "import torch; print('torch', torch.__version__, 'CUDA', torch.version.cuda)"
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /config && chown app /models
 COPY app.py index.html ./

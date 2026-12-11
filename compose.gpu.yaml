@@ -1,9 +1,10 @@
-# Adds the NVIDIA GPU. Needs the NVIDIA driver and NVIDIA Container Toolkit on the host
+# Adds the NVIDIA GPU. Needs the NVIDIA driver (>= 525 for the default CUDA 12.6 image) and the
+# NVIDIA Container Toolkit on the host
 # (on Windows/WSL2: the Windows NVIDIA driver plus Docker Desktop, or the toolkit inside WSL).
 services:
   redactor:
     environment:
-      DEVICE: cuda   # fail at start-up instead of quietly falling back to the CPU
+      DEVICE: cuda   # first GPU (cuda:1 for the second); fails at start-up instead of falling back to the CPU
     deploy:
       resources:
         reservations:
