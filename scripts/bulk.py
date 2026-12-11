@@ -9,6 +9,7 @@ import threading
 import time
 import uuid
 import zipfile
+import collections
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 
@@ -22,7 +23,7 @@ JOB_TTL_SECONDS = 2 * 3600
 
 _jobs = {}
 _lock = threading.Lock()
-_worker = ThreadPoolExecutor(max_workers=1)  # one job at a time; the model is the bottleneck anyway
+_worker = ThreadPoolExecutor(max_workers=1)  # one job at a time; each job spreads its files over the GPUs
 
 
 def _clean_path(name):
@@ -108,28 +109,78 @@ def _expire():
             shutil.rmtree(_jobs.pop(jid)["dir"], ignore_errors=True)
 
 
-def start(entries, skipped, process, new_builder):
-    """process(relpath, data, builder) -> (output bytes, redaction count, warning). Returns the job id."""
+def start(entries, skipped, analyse, finish, new_builder, workers=1):
+    """Returns the job id.
+
+    analyse(relpath, data) -> anything     runs on `workers` threads at once (one per GPU model copy)
+    finish(relpath, analysed, builder) -> (output bytes, redaction count, warning)
+                                           runs strictly in file order, so numbering is deterministic
+    """
     _expire()
     jid = uuid.uuid4().hex
     job = {"id": jid, "status": "queued", "created": time.time(), "total": len(entries), "done": 0,
            "current": None, "results": [{"file": p, "status": "skipped", "redactions": 0, "message": r} for p, r in skipped],
-           "dir": tempfile.mkdtemp(prefix="pii-bulk-"), "error": None, "unique": 0}
+           "dir": tempfile.mkdtemp(prefix="pii-bulk-"), "error": None, "unique": 0, "cancel": False}
     with _lock:
         _jobs[jid] = job
-    _worker.submit(_run, job, entries, process, new_builder())
+    _worker.submit(_run, job, entries, analyse, finish, new_builder(), max(1, workers))
     return jid
 
 
-def _run(job, entries, process, builder):
-    job["status"] = "running"
+def cancel(jid):
+    """Stop a job: files not started yet are dropped, files already on a GPU finish (a model call
+    can't be interrupted). What was finished stays downloadable as a partial zip with its mapping.
+    Returns the new status, or None for an unknown job."""
+    job = _jobs.get(jid)
+    if not job:
+        return None
+    with _lock:
+        if job["status"] == "queued":
+            job["cancel"], job["status"] = True, "cancelled"
+        elif job["status"] == "running":
+            job["cancel"], job["status"] = True, "cancelling"
+    return job["status"]
+
+
+def _cancelled(job, paths):
+    job["results"].extend({"file": p, "status": "cancelled", "redactions": 0,
+                           "message": "not processed (job cancelled)"} for p in paths)
+
+
+def _run(job, entries, analyse, finish, builder, workers):
+    with _lock:
+        if job["cancel"]:  # cancelled while waiting for an earlier job
+            _cancelled(job, [p for p, _ in entries])
+            job["current"] = None
+            return
+        job["status"] = "running"
     out_path = os.path.join(job["dir"], "redacted.zip")
     try:
-        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            for path, data in entries:
+        with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf, \
+                ThreadPoolExecutor(max_workers=workers) as pool:
+            # analyse a few files ahead on all model copies; consume results in file order
+            todo, ahead = iter(entries), collections.deque()
+
+            def refill():
+                while len(ahead) < workers * 2:
+                    nxt = next(todo, None)
+                    if nxt is None:
+                        return
+                    ahead.append((nxt[0], pool.submit(analyse, *nxt)))
+
+            refill()
+            while ahead:
+                if job["cancel"]:
+                    for _, f in ahead:
+                        f.cancel()  # not started yet: dropped; already running: finishes, result ignored
+                    _cancelled(job, [p for p, _ in ahead] + [p for p, _ in todo])
+                    ahead.clear()
+                    break
+                path, fut = ahead.popleft()
+                refill()
                 job["current"] = path
                 try:
-                    out, n, warning = process(path, data, builder)
+                    out, n, warning = finish(path, fut.result(), builder)
                     zf.writestr(f"redacted/{path}", out)
                     job["results"].append({"file": path, "status": "warning" if warning else "ok",
                                            "redactions": n, "message": warning})
@@ -152,7 +203,7 @@ def _run(job, entries, process, builder):
                 w.writerow([r["file"], r["status"], r["redactions"], r["message"]])
             zf.writestr("report.csv", "﻿" + buf.getvalue())
         job["zip"] = out_path
-        job["status"] = "done"
+        job["status"] = "cancelled" if job["cancel"] else "done"
     except Exception as e:
         job["status"], job["error"] = "error", str(e)
     finally:
@@ -168,4 +219,4 @@ def status(jid):
 
 def zip_path(jid):
     job = _jobs.get(jid)
-    return job.get("zip") if job and job["status"] == "done" else None
+    return job.get("zip") if job and job["status"] in ("done", "cancelled") else None
