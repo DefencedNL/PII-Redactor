@@ -20,6 +20,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
+# gcc: not needed to install anything below, but Triton (pulled in by torch/training deps)
+# JIT-compiles kernels at runtime and needs a C compiler on PATH to do that -- without it,
+# training fails with "Failed to find C compiler" the first time it reaches a Triton kernel.
+RUN apt-get update && apt-get install -y --no-install-recommends gcc \
+ && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 # torch first from the chosen index; the torch pin in requirements.txt is for the local venv only
 RUN pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
