@@ -146,8 +146,13 @@ def add_to_allowlist(term):
     existing = load_allowlist()
     if any(t.casefold() == term.casefold() for t in existing):
         return existing
-    with ALLOWLIST_FILE.open("a", encoding="utf-8") as f:
-        f.write(f"{term}\n")
+    try:
+        with ALLOWLIST_FILE.open("a", encoding="utf-8") as f:
+            f.write(f"{term}\n")
+    except OSError as e:
+        reason = getattr(e, "strerror", None) or type(e).__name__  # no server paths in the response
+        raise HTTPException(500, f"Allowlist {ALLOWLIST_FILE.name} can't be written to ({reason}); "
+                                  f"check the container can write to it (bind-mount ownership?)")
     return load_allowlist()
 
 
@@ -158,7 +163,12 @@ def remove_from_allowlist(term):
         return []
     lines = ALLOWLIST_FILE.read_text(encoding="utf-8-sig").splitlines()
     kept = [l for l in lines if not l.strip() or l.strip().startswith("#") or l.strip().casefold() != term_cf]
-    ALLOWLIST_FILE.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    try:
+        ALLOWLIST_FILE.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    except OSError as e:
+        reason = getattr(e, "strerror", None) or type(e).__name__
+        raise HTTPException(500, f"Allowlist {ALLOWLIST_FILE.name} can't be written to ({reason}); "
+                                  f"check the container can write to it (bind-mount ownership?)")
     return load_allowlist()
 
 
@@ -271,7 +281,9 @@ class MappingBuilder:
 
     def add(self, spans, file=None):
         for s in spans:  # spans are sorted by start
-            key = (s["label"], " ".join(s["text"].split()).casefold())
+            # strip spaces/hyphens so spelling variants of the same term ("Van Dorp" / "VanDorp" /
+            # "Van-Dorp") share one row instead of getting separate placeholder numbers
+            key = (s["label"], re.sub(r"[\s\-]+", "", s["text"]).casefold())
             if key not in self.mapping:
                 self.counters[s["label"]] = self.counters.get(s["label"], 0) + 1
                 self.mapping[key] = {

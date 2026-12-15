@@ -322,6 +322,14 @@ async function run() {
 let lastMapping = [];
 let lastEntities = [];
 
+// A real Internal Server Error comes back as plain text, not JSON; fall back to it instead of
+// letting res.json() throw a confusing "Unexpected token" error.
+async function errorDetail(res) {
+  const body = await res.text();
+  try { return JSON.parse(body).detail || res.status; }
+  catch { return body || res.status; }
+}
+
 document.getElementById('ents').addEventListener('click', async e => {
   const btn = e.target.closest('button.fp');
   if (!btn) return;
@@ -332,7 +340,7 @@ document.getElementById('ents').addEventListener('click', async e => {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ term: lastEntities[i].text }),
     });
-    if (!res.ok) throw new Error((await res.json()).detail || res.status);
+    if (!res.ok) throw new Error(await errorDetail(res));
     btn.textContent = '✓ added to allowlist';
   } catch (err) {
     btn.disabled = false; btn.textContent = 'never redact';
