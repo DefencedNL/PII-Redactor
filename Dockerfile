@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # PII redactor with NVIDIA GPU support.
 #
 #   docker compose -f compose.yaml -f compose.gpu.yaml up --build     # NVIDIA GPU
@@ -16,18 +17,24 @@ ARG TORCH_VERSION=2.14.1
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
 # gcc: not needed to install anything below, but Triton (pulled in by torch/training deps)
 # JIT-compiles kernels at runtime and needs a C compiler on PATH to do that -- without it,
 # training fails with "Failed to find C compiler" the first time it reaches a Triton kernel.
-RUN apt-get update && apt-get install -y --no-install-recommends gcc \
- && rm -rf /var/lib/apt/lists/*
+# --mount=type=cache: apt's download cache survives even when this layer has to re-run (e.g.
+# because an earlier line in this file changed), instead of re-fetching packages every time.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends gcc
+
 COPY requirements.txt .
-# torch first from the chosen index; the torch pin in requirements.txt is for the local venv only
-RUN pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
+# torch first from the chosen index; the torch pin in requirements.txt is for the local venv only.
+# Same cache-mount trick as above, this time for pip's wheel cache -- this is what actually saves
+# the ~multi-GB torch re-download whenever something earlier in the Dockerfile changes.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
  && grep -v '^torch==' requirements.txt > /tmp/requirements.txt \
  && pip install -r /tmp/requirements.txt \
  && python -c "import torch; print('torch', torch.__version__, 'CUDA', torch.version.cuda)"
