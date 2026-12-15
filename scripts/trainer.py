@@ -219,10 +219,15 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
             # actual loadable checkpoint is wherever gliner2 put it under out_dir (its exact
             # layout, e.g. checkpoint-N/, isn't documented) -- find it by its config.json rather
             # than guess a path, so reload_model.sh is never pointed at a directory that doesn't
-            # load (that's what happened before this fix: AutoExtractor.from_pretrained failed
-            # with FileNotFoundError on a bare run directory with no config.json in it)
-            candidates = sorted(out_dir.rglob("config.json"), key=lambda p: p.stat().st_mtime)
-            final_dir = candidates[-1].parent if candidates else out_dir
+            # load. A checkpoint dir has *two* config.json (its own, plus the encoder's own
+            # nested copy under encoder_config/), so pick the shallowest one -- the top-level
+            # checkpoint dir -- breaking ties by newest, rather than just newest overall, which
+            # previously picked the nested encoder_config/ folder itself as if it were a checkpoint.
+            candidates = sorted(
+                out_dir.rglob("config.json"),
+                key=lambda p: (len(p.relative_to(out_dir).parts), -p.stat().st_mtime),
+            )
+            final_dir = candidates[0].parent if candidates else out_dir
         job["output_dir"] = str(final_dir)
         job["status"] = "done"
     except Exception as e:
