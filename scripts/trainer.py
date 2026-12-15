@@ -15,7 +15,9 @@ import time
 import uuid
 from pathlib import Path
 
-MIN_EXAMPLES = 5
+# >= 10 so a held-out eval split always happens (see has_eval in _run): that gives a reliable
+# best/ checkpoint every time, instead of needing to guess where gliner2 put the final one.
+MIN_EXAMPLES = 10
 
 
 def _read_examples(path):
@@ -203,13 +205,13 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
                 # https://github.com/fastino-ai/GLiNER2/pull/162, not released): >0 DataLoader
                 # workers crashes with "Can't pickle ... TokenizersBackend.tokenize".
                 num_workers=0,
-                # Full fine-tuning on the handful of examples this dataset realistically has
-                # (mostly single-label negatives from flagged false positives) catastrophically
-                # forgets how to detect almost everything else after a few epochs. LoRA freezes
-                # the base model and only trains a small adapter, which is far more resistant to
-                # that. save_adapter_only=False so the merged result is still a plain, standalone
-                # checkpoint reload_model.sh / AutoExtractor.from_pretrained can load unchanged.
-                use_lora=True, lora_r=8, lora_alpha=16, lora_dropout=0.1, save_adapter_only=False,
+                # NOT using use_lora: tried it, but gliner2 saves LoRA runs as adapter-only files
+                # (adapter_model.safetensors + adapter_config.json, no config.json), not a
+                # standalone checkpoint, regardless of save_adapter_only -- loading that needs a
+                # base-model + merge-adapter step this app doesn't have verified API details for.
+                # Full fine-tuning's forgetting risk on a tiny dataset is instead kept down by
+                # MIN_EXAMPLES=10 (forces a held-out eval split, so training can't run on only a
+                # couple of examples) and a low default epoch count on the Trainer page.
             )
             run = ExtractorTrainer(base_model, config)
             run.train(train_data=str(train_path), eval_data=str(val_path) if val_path else None)

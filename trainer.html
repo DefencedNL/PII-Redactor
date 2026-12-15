@@ -78,10 +78,11 @@
   <div class="card">
     <label class="h">Train</label>
     <p class="hint">Runs in the background on this server and shares the GPU with live redaction, so redaction
-      requests pause until it finishes. Needs at least 5 examples -- and needs more than just false-positive
-      flags: a dataset that's all "don't find X here" negatives, with nothing teaching it what to keep finding,
-      risks making the model worse at detecting things in general, not just fixing the flagged mistakes. Add a
-      few manual positive examples too, especially for labels you've been flagging.</p>
+      requests pause until it finishes. Needs at least 10 examples (so a held-out check can confirm it didn't
+      get worse) -- and needs more than just false-positive flags: a dataset that's all "don't find X here"
+      negatives, with nothing teaching it what to keep finding, risks making the model worse at detecting things
+      in general, not just fixing the flagged mistakes. Add a few manual positive examples too, especially for
+      labels you've been flagging.</p>
     <div class="row">
       <label>Epochs <input id="epochs" type="number" value="3" min="1" max="200" style="width:70px"></label>
       <label>Batch size <input id="batchSize" type="number" value="8" min="1" max="64" style="width:70px"></label>

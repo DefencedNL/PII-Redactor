@@ -39,7 +39,7 @@ mv .env.tmp .env
 
 if command -v docker >/dev/null && docker compose ps --status running 2>/dev/null | grep -q .; then
   echo "Restarting the container with MODEL_ID=$CONTAINER_VALUE ..."
-  docker compose up -d
+  docker compose -f compose.yaml -f compose.gpu.yaml up -d
   echo "Done. Check it loaded with: docker compose logs -f redactor"
 else
   echo "Wrote MODEL_ID=$CONTAINER_VALUE to .env for next time you run docker compose up -d."
