@@ -215,4 +215,10 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
         job["output_dir"] = str(best if best.exists() else out_dir)
         job["status"] = "done"
     except Exception as e:
-        job["status"], job["error"] = "error", str(e)
+        # a failure several layers down (e.g. gcc/Triton) often reports only "exited non-zero",
+        # with the actual compiler/tool diagnostic sitting in .stderr/.output instead of str(e)
+        detail = getattr(e, "stderr", None) or getattr(e, "output", None)
+        if isinstance(detail, bytes):
+            detail = detail.decode(errors="replace")
+        job["status"] = "error"
+        job["error"] = f"{e}\n\n{detail}" if detail else str(e)
