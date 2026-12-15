@@ -90,13 +90,12 @@ def _crop_window(text, start, end, radius=FALSE_POSITIVE_WINDOW):
 def add_false_positive(path, text, entities, index):
     """entities: the full span list /api/redact returned for `text` (start, end, label, text).
 
-    Builds a corrected record from a small window of text around the flagged span (its
-    surrounding sentence or so), not the whole document: for the flagged span's label, the
-    true entities are every *other* span of that label inside that same window (what the
-    reviewer implicitly left standing by only flagging this one). Cropping to a window keeps
-    that "left standing" assumption honest -- in a long document with many mentions of the
-    same label, asserting all of them correct off the back of one flagged mistake would bake
-    in anything else wrong nearby that the reviewer didn't actually look at.
+    Builds a pure negative record -- "this label does not occur in this snippet" -- from a
+    window of text around just the flagged span, never the whole document. The window is
+    also trimmed at the nearest *other* span of that same label on either side, so it can
+    never contain one: an unreviewed mention sitting right next to the flagged one would
+    otherwise get silently swept into the same claim ("none of this label here") even though
+    it's very possibly a real, correctly-labeled entity the reviewer never looked at.
     """
     if not (0 <= index < len(entities)):
         raise ValueError("Unknown entity index")
@@ -105,11 +104,15 @@ def add_false_positive(path, text, entities, index):
     if text[flagged["start"]:flagged["end"]] != flagged["text"]:
         raise ValueError("Entity span does not match the given text")
     lo, hi = _crop_window(text, flagged["start"], flagged["end"])
-    kept = [{"text": e["text"], "start": e["start"] - lo, "end": e["end"] - lo}
-            for i, e in enumerate(entities)
-            if i != index and e["label"] == label and lo <= e["start"] and e["end"] <= hi]
+    for e in entities:
+        if e is flagged or e["label"] != label:
+            continue
+        if e["end"] <= flagged["start"]:
+            lo = max(lo, e["end"])
+        elif e["start"] >= flagged["end"]:
+            hi = min(hi, e["start"])
     examples = _read_examples(path)
-    examples.append({"input": text[lo:hi], "output": {"entities": {label: kept}}})
+    examples.append({"input": text[lo:hi], "output": {"entities": {label: []}}})
     _write_examples(path, examples)
     return len(examples)
 
