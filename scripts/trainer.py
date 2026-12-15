@@ -46,7 +46,8 @@ def list_examples(path):
     return {
         "count": len(examples),
         "label_counts": counts,
-        "examples": [{"input": e["input"], "entities": e.get("output", {}).get("entities", {})} for e in examples],
+        "examples": [{"input": e["input"], "entities": e.get("output", {}).get("entities", {}),
+                      "flagged": e.get("meta", {}).get("flagged_text")} for e in examples],
     }
 
 
@@ -112,7 +113,12 @@ def add_false_positive(path, text, entities, index):
         elif e["start"] >= flagged["end"]:
             hi = min(hi, e["start"])
     examples = _read_examples(path)
-    examples.append({"input": text[lo:hi], "output": {"entities": {label: []}}})
+    examples.append({
+        "input": text[lo:hi], "output": {"entities": {label: []}},
+        # for the Trainer page's dataset table only -- stripped before gliner2 ever sees this
+        # record (see _run), since what was flagged isn't part of its training format
+        "meta": {"flagged_text": flagged["text"], "flagged_label": label},
+    })
     _write_examples(path, examples)
     return len(examples)
 
@@ -166,13 +172,17 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
         split = int(len(examples) * 0.85) if has_eval else len(examples)
         train_examples, val_examples = examples[:split], examples[split:]
 
+        # "meta" (e.g. what a false-positive flag corrected) is only for the Trainer page;
+        # gliner2's own loader only expects "input"/"output", so it's stripped here
+        strip_meta = lambda exs: [{"input": e["input"], "output": e["output"]} for e in exs]
+
         out_dir.mkdir(parents=True, exist_ok=True)
         train_path = out_dir / "train.jsonl"
-        _write_examples(train_path, train_examples)
+        _write_examples(train_path, strip_meta(train_examples))
         val_path = None
         if val_examples:
             val_path = out_dir / "val.jsonl"
-            _write_examples(val_path, val_examples)
+            _write_examples(val_path, strip_meta(val_examples))
 
         with gpu_lock:
             try:

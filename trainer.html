@@ -171,9 +171,11 @@ async function loadExamples() {
   const body = document.getElementById('examples');
   body.innerHTML = data.examples.length ? data.examples.map((e, i) => {
     const preview = e.input.length > 140 ? e.input.slice(0, 140) + '…' : e.input;
-    const ents = Object.entries(e.entities).map(([label, mentions]) =>
-      `<div><strong>${esc(label)}</strong>: ${mentions.map(m => typeof m === 'string' ? esc(m) : esc(m.text)).join(', ') || '<span class="hint">(none — negative example)</span>'}</div>`
-    ).join('');
+    const ents = Object.entries(e.entities).map(([label, mentions]) => {
+      if (mentions.length) return `<div><strong>${esc(label)}</strong>: ${mentions.map(m => typeof m === 'string' ? esc(m) : esc(m.text)).join(', ')}</div>`;
+      const flaggedNote = e.flagged ? ` — flagged "<strong>${esc(e.flagged)}</strong>" as wrong` : '';
+      return `<div><strong>${esc(label)}</strong>: <span class="hint">negative example${flaggedNote}</span></div>`;
+    }).join('');
     return `<tr><td>${esc(preview)}</td><td>${ents}</td><td><button class="icon remove-ex" data-i="${i}">✕</button></td></tr>`;
   }).join('') : '<tr><td colspan="3" class="hint">No examples yet</td></tr>';
 }
