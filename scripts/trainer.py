@@ -189,6 +189,10 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
                 output_dir=str(out_dir), num_epochs=num_epochs, batch_size=batch_size,
                 encoder_lr=1e-5, task_lr=5e-4,
                 eval_strategy="steps" if val_path else "no", save_best=bool(val_path),
+                # gliner2==2.2.0's SchemaTransformer isn't picklable yet (fixed upstream in
+                # https://github.com/fastino-ai/GLiNER2/pull/162, not released): >0 DataLoader
+                # workers crashes with "Can't pickle ... TokenizersBackend.tokenize".
+                num_workers=0,
             )
             run = ExtractorTrainer(base_model, config)
             run.train(train_data=str(train_path), eval_data=str(val_path) if val_path else None)
