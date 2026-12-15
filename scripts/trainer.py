@@ -201,6 +201,12 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
                 output_dir=str(out_dir), num_epochs=num_epochs, batch_size=batch_size,
                 encoder_lr=1e-5, task_lr=5e-4,
                 eval_strategy="steps" if val_path else "no", save_best=bool(val_path),
+                # with an eval split (guaranteed now by MIN_EXAMPLES=10), save_best already picks
+                # whichever checkpoint scored best on held-out data, so a generous epoch ceiling
+                # is safe to allow -- early stopping is what actually prevents overtraining a tiny
+                # dataset, not capping epochs low (which, at 10ish examples, risked stopping before
+                # the model had enough gradient steps to learn anything at all).
+                early_stopping=bool(val_path), early_stopping_patience=3,
                 # gliner2==2.2.0's SchemaTransformer isn't picklable yet (fixed upstream in
                 # https://github.com/fastino-ai/GLiNER2/pull/162, not released): >0 DataLoader
                 # workers crashes with "Can't pickle ... TokenizersBackend.tokenize".

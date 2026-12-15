@@ -82,10 +82,12 @@
       get worse) -- and needs more than just false-positive flags: a dataset that's all "don't find X here"
       negatives, with nothing teaching it what to keep finding, risks making the model worse at detecting things
       in general, not just fixing the flagged mistakes. Add a few manual positive examples too, especially for
-      labels you've been flagging.</p>
+      labels you've been flagging. With few examples, a small batch size (so each epoch is several
+      steps, not one) and enough epochs for early stopping to find a good point both matter more
+      than keeping the epoch count itself low.</p>
     <div class="row">
-      <label>Epochs <input id="epochs" type="number" value="3" min="1" max="200" style="width:70px"></label>
-      <label>Batch size <input id="batchSize" type="number" value="8" min="1" max="64" style="width:70px"></label>
+      <label>Epochs <input id="epochs" type="number" value="30" min="1" max="200" style="width:70px"></label>
+      <label>Batch size <input id="batchSize" type="number" value="2" min="1" max="64" style="width:70px"></label>
       <button class="go" id="startTrain">Start training</button>
     </div>
     <div id="trainStatus" class="hint" style="margin-top:10px"></div>
