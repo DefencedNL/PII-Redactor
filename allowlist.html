@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PII Redactor — Allowlist</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --fg:#1d2330; --muted:#6b7280; --border:#d9dde3; --accent:#2f6feb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#14171c; --card:#1d2128; --fg:#e6e8eb; --muted:#9aa3ae; --border:#2f3540; --accent:#5b8ef5; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px; }
+  h1 { font-size: 20px; margin: 0 0 16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .hint { color:var(--muted); font-size:13px; }
+  .row { display:flex; gap:8px; }
+  input[type=text] { flex:1; padding:9px 10px; border:1px solid var(--border); border-radius:8px; background:transparent; color:inherit; font:inherit; }
+  button.go { background:var(--accent); color:#fff; border:0; border-radius:8px; padding:9px 18px; font:inherit; font-weight:600; cursor:pointer; }
+  button.go:disabled { opacity:.6; cursor:wait; }
+  ul.terms { list-style:none; margin:14px 0 0; padding:0; }
+  ul.terms li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--border); }
+  ul.terms li:last-child { border-bottom:0; }
+  ul.terms button.rm { border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:15px; line-height:1; padding:4px; }
+  ul.terms button.rm:hover { color:#d33; }
+  .err { color:#d33; }
+  .ok { color:#2a8a3e; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Allowlist <a href="/" class="hint" style="font-size:13px;font-weight:normal;float:right">← back to redactor</a></h1>
+
+  <div class="card">
+    <p class="hint" style="margin-top:0">
+      Terms here are never redacted by the model, even at high confidence — for generic words
+      (standards, frameworks, internal jargon) the model otherwise mistakes for PII. It does not
+      affect the blocklist: those terms are always redacted regardless of this list.
+    </p>
+    <div class="row">
+      <input type="text" id="term" placeholder="Term to never redact, e.g. ISO 27001">
+      <button class="go" id="add">Add</button>
+    </div>
+    <p id="msg" class="hint"></p>
+    <ul class="terms" id="terms"></ul>
+  </div>
+</main>
+<script>
+async function load() {
+  const res = await fetch('/api/allowlist');
+  const data = await res.json();
+  render(data.terms);
+}
+
+function render(terms) {
+  const ul = document.getElementById('terms');
+  ul.innerHTML = terms.length
+    ? terms.map(t => `<li><span>${esc(t)}</span><button class="rm" data-term="${esc(t)}" title="Remove">✕</button></li>`).join('')
+    : '<li class="hint">No allowlist terms yet</li>';
+}
+
+function esc(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+document.getElementById('add').addEventListener('click', async () => {
+  const input = document.getElementById('term');
+  const term = input.value.trim();
+  const msg = document.getElementById('msg');
+  if (!term) return;
+  const btn = document.getElementById('add');
+  btn.disabled = true;
+  msg.textContent = '';
+  try {
+    const res = await fetch('/api/allowlist', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ term }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.status);
+    input.value = '';
+    render(data.terms);
+    msg.className = 'ok'; msg.textContent = 'Added.';
+  } catch (err) {
+    msg.className = 'err'; msg.textContent = `Could not add: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('term').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('add').click();
+});
+
+document.getElementById('terms').addEventListener('click', async e => {
+  const btn = e.target.closest('button.rm');
+  if (!btn) return;
+  const term = btn.dataset.term;
+  const msg = document.getElementById('msg');
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/allowlist/remove', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ term }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || res.status);
+    render(data.terms);
+    msg.className = 'ok'; msg.textContent = 'Removed.';
+  } catch (err) {
+    btn.disabled = false;
+    msg.className = 'err'; msg.textContent = `Could not remove: ${err.message}`;
+  }
+});
+
+load();
+</script>
+</body>
+</html>

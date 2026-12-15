@@ -20,20 +20,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
-# gcc + libc6-dev: not needed to install anything below, but Triton (pulled in by torch/training
-# deps) JIT-compiles kernels at runtime and needs a C compiler plus the libc headers to do that --
-# without them, training fails first with "Failed to find C compiler", then (gcc alone, no
-# libc6-dev) with "fatal error: stdlib.h: No such file or directory".
-# --mount=type=cache: apt's download cache survives even when this layer has to re-run (e.g.
-# because an earlier line in this file changed), instead of re-fetching packages every time.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev
-
 COPY requirements.txt .
 # torch first from the chosen index; the torch pin in requirements.txt is for the local venv only.
-# Same cache-mount trick as above, this time for pip's wheel cache -- this is what actually saves
-# the ~multi-GB torch re-download whenever something earlier in the Dockerfile changes.
+# --mount=type=cache: pip's wheel cache survives even when this layer has to re-run (e.g. because
+# an earlier line in this file changed), instead of re-downloading the ~multi-GB torch wheel every time.
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install "torch==${TORCH_VERSION}" --index-url "$TORCH_INDEX" \
  && grep -v '^torch==' requirements.txt > /tmp/requirements.txt \
@@ -41,7 +31,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
  && python -c "import torch; print('torch', torch.__version__, 'CUDA', torch.version.cuda)"
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /models /config && chown app /models
-COPY app.py index.html trainer.html ./
+COPY app.py index.html allowlist.html ./
 COPY scripts ./scripts
 USER app
 
@@ -53,8 +43,6 @@ ENV HOST=0.0.0.0 \
     HF_HOME=/models \
     BLOCKLIST_FILE=/config/blocklist.txt \
     ALLOWLIST_FILE=/config/allowlist.txt \
-    TRAINING_DATA_FILE=/config/training_data/examples.jsonl \
-    TRAINED_MODELS_DIR=/config/trained_models \
     NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 

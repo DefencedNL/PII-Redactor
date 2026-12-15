@@ -20,3 +20,23 @@ ISO/NEN
 NEN 7510
 Act
 directie
+
+# Added from the Trainer page's "flag wrong" button (model false positives caught in real use)
+Mensgericht
+NEN 7510:2017
+ICT Recht
+ketenmanagement
+BCP
+Jira
+ITOPS
+JumpCloud
+SonarCloud
+WinRM
+WMI
+PsExec
+Sliver
+Cobalt Strike
+cloudleveranciers
+SaaS-leveranciers
+Microsoft-services
+PDCA

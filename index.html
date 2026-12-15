@@ -68,7 +68,7 @@
 <body>
 <main>
   <h1>PII Redactor <span id="device" class="hint" style="font-size:12px;font-weight:normal"></span>
-    <a href="/trainer" class="hint" style="font-size:13px;font-weight:normal;float:right">🎓 Trainer</a></h1>
+    <a href="/allowlist" class="hint" style="font-size:13px;font-weight:normal;float:right">📋 Allowlist</a></h1>
 
   <div class="card">
     <div class="tabs" role="tablist">
@@ -302,11 +302,11 @@ async function run() {
     const fmt = e => e.source === 'blocklist' ? '🔒 locked' : e.score == null ? 'always' : e.score.toFixed(3);
     document.getElementById('ents').innerHTML = data.entities.length
       ? data.entities.map((e, i) => `<tr><td>${esc(e.label)}</td><td>${esc(e.text)}</td><td><code>${esc(e.placeholder)}</code></td><td>${fmt(e)}</td><td>${e.start}–${e.end}</td><td>${
-          e.source === 'model' ? `<button class="chip fp" data-i="${i}" title="Flag as a false positive: trains the model to stop making this mistake">flag wrong</button>` : ''
+          e.source === 'model' ? `<button class="chip fp" data-i="${i}" title="Add this exact text to the allowlist, so the model never redacts it again">never redact</button>` : ''
         }</td></tr>`).join('')
       : '<tr><td colspan="6" class="hint">No entities found</td></tr>';
 
-    lastText = text; lastEntities = data.entities;
+    lastEntities = data.entities;
     lastMapping = data.mapping;
     renderMapping(data.mapping);
   } catch (err) {
@@ -320,7 +320,7 @@ async function run() {
   }
 }
 let lastMapping = [];
-let lastText = '', lastEntities = [];
+let lastEntities = [];
 
 document.getElementById('ents').addEventListener('click', async e => {
   const btn = e.target.closest('button.fp');
@@ -328,15 +328,15 @@ document.getElementById('ents').addEventListener('click', async e => {
   const i = +btn.dataset.i;
   btn.disabled = true; btn.textContent = '…';
   try {
-    const res = await fetch('/api/train/false_positive', {
+    const res = await fetch('/api/allowlist', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ text: lastText, entities: lastEntities, index: i }),
+      body: JSON.stringify({ term: lastEntities[i].text }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.status);
-    btn.textContent = '✓ flagged';
+    btn.textContent = '✓ added to allowlist';
   } catch (err) {
-    btn.disabled = false; btn.textContent = 'flag wrong';
-    alert(`Could not flag: ${err.message}`);
+    btn.disabled = false; btn.textContent = 'never redact';
+    alert(`Could not add to allowlist: ${err.message}`);
   }
 });
 

@@ -11,21 +11,16 @@ services:
       DEVICE: auto
       # refuse to redact when the blocklist mount is missing, instead of silently skipping it
       BLOCKLIST_REQUIRED: "1"
-      # reload_model.sh writes this to .env after a training run; see trained_models/
       MODEL_ID: ${MODEL_ID:-fastino/gliner2-privacy-filter-PII-multi}
     volumes:
       # read-only and never baked into the image. Edits are picked up live when the file is
       # changed in place; if an editor replaces the file, restart the container.
       - ./blocklist.txt:/config/blocklist.txt:ro
-      - ./allowlist.txt:/config/allowlist.txt:ro
-      # read-write: the Trainer page appends examples here, and writes new checkpoints here.
-      # Both are directory mounts on purpose: a single-file bind mount silently becomes a
-      # directory if the host file doesn't exist yet (it's gitignored, so a fresh clone won't
-      # have it), which then crashes the app with "IsADirectoryError" instead of just working.
-      # The container writes to them as uid 1000; if you get "Permission denied" the first
-      # time anything trains, run on the host: sudo chown -R 1000:1000 training_data trained_models
-      - ./training_data:/config/training_data
-      - ./trained_models:/config/trained_models
+      # read-write: the Allowlist page (and the main page's "never redact" button) appends/removes
+      # terms here directly, so the container must be able to write to it as uid 1000.
+      # If you get "Permission denied" the first time a term is added, run on the host:
+      #   sudo chown 1000:1000 allowlist.txt
+      - ./allowlist.txt:/config/allowlist.txt
       - models:/models
     restart: "no"
 

@@ -5,8 +5,7 @@ Run:  .venv/bin/python app.py   then open http://localhost:8765
 Environment: PORT (8765), HOST (127.0.0.1), DEVICE (auto | cuda | cuda:1 | cpu),
              BLOCKLIST_FILE (blocklist.txt), BLOCKLIST_REQUIRED (1 = refuse to redact if the file is missing),
              ALLOWLIST_FILE (allowlist.txt, terms the model must never redact),
-             MODEL_ID (fastino/gliner2-privacy-filter-PII-multi, or a local path to a fine-tuned checkpoint),
-             TRAINING_DATA_FILE (training_data/examples.jsonl), TRAINED_MODELS_DIR (trained_models/)
+             MODEL_ID (fastino/gliner2-privacy-filter-PII-multi, or a local path to another checkpoint)
 """
 from pathlib import Path
 
@@ -14,7 +13,6 @@ import base64
 import json
 import os
 import re
-import subprocess
 import threading
 from datetime import datetime
 from urllib.parse import quote
@@ -30,12 +28,10 @@ from scripts.textfile import TextFile
 from scripts.xlsx_redact import XlsxText
 from scripts.unredact import find_placeholders, parse_mapping, restore_text
 from scripts import bulk
-from scripts import trainer
 import mimetypes
 
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
-# A local checkpoint path (e.g. from the Trainer page) works here too, once reload_model.sh has set it.
 MODEL_ID = os.environ.get("MODEL_ID", "fastino/gliner2-privacy-filter-PII-multi")
 
 
@@ -60,48 +56,6 @@ def device_info():
     if DEVICE.startswith("cuda"):
         return f"{DEVICE} ({torch.cuda.get_device_name(torch.device(DEVICE))})"
     return "cpu"
-
-
-# GPU_FIELDS/csv order must match: nvidia-smi fills in "N/A" for a field the card doesn't
-# support, which _num() below turns into None rather than crashing the parse.
-GPU_FIELDS = ["index", "name", "utilization.gpu", "utilization.memory",
-              "memory.used", "memory.total", "power.draw", "power.limit", "temperature.gpu"]
-
-
-def gpu_stats():
-    """Live load/memory/power/temperature via nvidia-smi (needs NVIDIA_DRIVER_CAPABILITIES
-    to include "utility", already set in the Dockerfile). None of this comes from PyTorch:
-    it reflects the whole GPU, including anything else using it on the host."""
-    if not DEVICE.startswith("cuda"):
-        return {"available": False, "reason": "not using a GPU (DEVICE=cpu)"}
-    try:
-        out = subprocess.run(
-            ["nvidia-smi", f"--query-gpu={','.join(GPU_FIELDS)}", "--format=csv,noheader,nounits"],
-            capture_output=True, text=True, timeout=5, check=True,
-        ).stdout
-    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
-        return {"available": False, "reason": f"nvidia-smi unavailable ({type(e).__name__})"}
-
-    def _num(x):
-        try:
-            return float(x)
-        except ValueError:
-            return None  # "N/A": this card/driver doesn't report that field
-
-    gpus = []
-    for line in out.strip().splitlines():
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) != len(GPU_FIELDS):
-            continue
-        idx, name, load, mem_util, mem_used, mem_total, power_draw, power_limit, temp = parts
-        gpus.append({
-            "index": int(idx), "name": name,
-            "load_percent": _num(load), "memory_util_percent": _num(mem_util),
-            "memory_used_mb": _num(mem_used), "memory_total_mb": _num(mem_total),
-            "power_draw_w": _num(power_draw), "power_limit_w": _num(power_limit),
-            "temperature_c": _num(temp),
-        })
-    return {"available": bool(gpus), "gpus": gpus}
 
 
 print(f"PII redactor: model on {device_info()}", flush=True)
@@ -182,6 +136,30 @@ def load_allowlist():
         lines = [l for l in (l.strip() for l in lines) if l and not l.startswith("#")]
         _allowlist.update(mtime=mtime, terms=lines)
     return _allowlist["terms"]
+
+
+def add_to_allowlist(term):
+    """Append term to ALLOWLIST_FILE unless an equivalent entry is already there."""
+    term = term.strip()
+    if not term:
+        raise ValueError("Term cannot be empty")
+    existing = load_allowlist()
+    if any(t.casefold() == term.casefold() for t in existing):
+        return existing
+    with ALLOWLIST_FILE.open("a", encoding="utf-8") as f:
+        f.write(f"{term}\n")
+    return load_allowlist()
+
+
+def remove_from_allowlist(term):
+    """Delete every line matching term (case-insensitive), keeping comments/blank lines."""
+    term_cf = term.strip().casefold()
+    if not ALLOWLIST_FILE.exists():
+        return []
+    lines = ALLOWLIST_FILE.read_text(encoding="utf-8-sig").splitlines()
+    kept = [l for l in lines if not l.strip() or l.strip().startswith("#") or l.strip().casefold() != term_cf]
+    ALLOWLIST_FILE.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    return load_allowlist()
 
 
 # Common legal-entity suffixes: always optional at the end of a term, so one entry
@@ -490,87 +468,32 @@ def config():
     }
 
 
-@app.get("/api/gpu")
-def gpu():
-    return gpu_stats()
+class AllowlistTerm(BaseModel):
+    term: str
 
 
-# ---- trainer page: collect examples from this app's own usage, fine-tune on them ----
-# https://github.com/fastino-ai/GLiNER2#-training-custom-models
-
-TRAINING_DATA_FILE = Path(os.environ.get("TRAINING_DATA_FILE", Path(__file__).parent / "training_data" / "examples.jsonl"))
-TRAINED_MODELS_DIR = Path(os.environ.get("TRAINED_MODELS_DIR", Path(__file__).parent / "trained_models"))
+@app.get("/api/allowlist")
+def allowlist_list():
+    return {"terms": load_allowlist()}
 
 
-class TrainExample(BaseModel):
-    text: str
-    entities: dict[str, list[str]]  # {label: [mention, ...]}
-
-
-class FalsePositive(BaseModel):
-    text: str
-    entities: list[dict]  # the /api/redact span list this text produced
-    index: int  # which of those spans is wrong
-
-
-class TrainStart(BaseModel):
-    num_epochs: int = Field(10, ge=1, le=200)
-    batch_size: int = Field(8, ge=1, le=64)
-
-
-@app.get("/api/train/examples")
-def train_examples():
-    return trainer.list_examples(TRAINING_DATA_FILE)
-
-
-@app.post("/api/train/examples")
-def train_add_example(req: TrainExample):
+@app.post("/api/allowlist")
+def allowlist_add(req: AllowlistTerm):
     try:
-        count = trainer.add_example(TRAINING_DATA_FILE, req.text, req.entities)
+        terms = add_to_allowlist(req.term)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return {"count": count}
+    return {"terms": terms}
 
 
-@app.delete("/api/train/examples/{index}")
-def train_delete_example(index: int):
-    try:
-        count = trainer.delete_example(TRAINING_DATA_FILE, index)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    return {"count": count}
+@app.post("/api/allowlist/remove")
+def allowlist_remove(req: AllowlistTerm):
+    return {"terms": remove_from_allowlist(req.term)}
 
 
-@app.post("/api/train/false_positive")
-def train_false_positive(req: FalsePositive):
-    try:
-        count = trainer.add_false_positive(TRAINING_DATA_FILE, req.text, req.entities, req.index)
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    return {"count": count}
-
-
-@app.post("/api/train/start")
-def train_start(req: TrainStart):
-    try:
-        jid = trainer.start(TRAINING_DATA_FILE, TRAINED_MODELS_DIR, MODEL_ID, DEVICE, MODEL_LOCK,
-                            req.num_epochs, req.batch_size)
-    except RuntimeError as e:
-        raise HTTPException(409, str(e))
-    return {"job": jid}
-
-
-@app.get("/api/train/status")
-def train_status():
-    st = trainer.job_status()
-    if st is None:
-        raise HTTPException(404, "No training job has been started yet")
-    return st
-
-
-@app.get("/trainer", response_class=HTMLResponse)
-def trainer_page():
-    return (Path(__file__).parent / "trainer.html").read_text()
+@app.get("/allowlist", response_class=HTMLResponse)
+def allowlist_page():
+    return (Path(__file__).parent / "allowlist.html").read_text()
 
 
 @app.get("/", response_class=HTMLResponse)
