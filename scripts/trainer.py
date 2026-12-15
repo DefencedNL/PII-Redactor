@@ -212,7 +212,18 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
                 torch.cuda.empty_cache()
 
         best = out_dir / "best"
-        job["output_dir"] = str(best if best.exists() else out_dir)
+        if best.exists():
+            final_dir = best
+        else:
+            # no eval split (small dataset) -> save_best never ran, so there's no "best/"; the
+            # actual loadable checkpoint is wherever gliner2 put it under out_dir (its exact
+            # layout, e.g. checkpoint-N/, isn't documented) -- find it by its config.json rather
+            # than guess a path, so reload_model.sh is never pointed at a directory that doesn't
+            # load (that's what happened before this fix: AutoExtractor.from_pretrained failed
+            # with FileNotFoundError on a bare run directory with no config.json in it)
+            candidates = sorted(out_dir.rglob("config.json"), key=lambda p: p.stat().st_mtime)
+            final_dir = candidates[-1].parent if candidates else out_dir
+        job["output_dir"] = str(final_dir)
         job["status"] = "done"
     except Exception as e:
         # a failure several layers down (e.g. gcc/Triton) often reports only "exited non-zero",
