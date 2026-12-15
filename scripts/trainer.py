@@ -203,6 +203,13 @@ def _run(examples, models_dir, model_id, device, gpu_lock, num_epochs, batch_siz
                 # https://github.com/fastino-ai/GLiNER2/pull/162, not released): >0 DataLoader
                 # workers crashes with "Can't pickle ... TokenizersBackend.tokenize".
                 num_workers=0,
+                # Full fine-tuning on the handful of examples this dataset realistically has
+                # (mostly single-label negatives from flagged false positives) catastrophically
+                # forgets how to detect almost everything else after a few epochs. LoRA freezes
+                # the base model and only trains a small adapter, which is far more resistant to
+                # that. save_adapter_only=False so the merged result is still a plain, standalone
+                # checkpoint reload_model.sh / AutoExtractor.from_pretrained can load unchanged.
+                use_lora=True, lora_r=8, lora_alpha=16, lora_dropout=0.1, save_adapter_only=False,
             )
             run = ExtractorTrainer(base_model, config)
             run.train(train_data=str(train_path), eval_data=str(val_path) if val_path else None)
