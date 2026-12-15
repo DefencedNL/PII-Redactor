@@ -290,7 +290,7 @@ class MappingBuilder:
                     "label": s["label"],
                     "placeholder": f"[{s['label'].upper()}_{self.counters[s['label']]}]",
                     "value": s["text"],
-                    "count": 0, "scores": [], "variants": [], "files": [],
+                    "count": 0, "scores": [], "variants": [], "files": [], "sources": set(),
                 }
             m = self.mapping[key]
             m["count"] += 1
@@ -298,6 +298,7 @@ class MappingBuilder:
                 m["scores"].append(s["score"])
             if s["text"] not in m["variants"]:
                 m["variants"].append(s["text"])
+            m["sources"].add(s["source"])
             if file and file not in m["files"]:
                 m["files"].append(file)
             s["placeholder"] = m["placeholder"]
@@ -306,9 +307,12 @@ class MappingBuilder:
     def rows(self, with_files=False):
         out = []
         for m in self.mapping.values():
-            row = {k: v for k, v in m.items() if k not in ("scores", "files")}
+            row = {k: v for k, v in m.items() if k not in ("scores", "files", "sources")}
             row["min_score"] = min(m["scores"]) if m["scores"] else None
             row["max_score"] = max(m["scores"]) if m["scores"] else None
+            # the allowlist only suppresses the model's own guesses, never blocklist/always
+            # matches, so only offer "never redact" where every occurrence came from the model
+            row["model_only"] = m["sources"] == {"model"}
             if with_files:
                 row["files"] = m["files"]
             out.append(row)
